@@ -1,0 +1,67 @@
+# 検証結果
+
+sbx 内の Claude Code へ channels で push 通知する仕組みについての、調査と実測の結果。検証の計画は [plan.md](plan.md)、背景と要件は [requirements.md](requirements.md) を参照。
+
+- 数値と挙動は、検証日と「環境」の節に書いたバージョンでのもの
+- 新しく実測したことは、章を追加して記録する
+
+検証日：2026-12-19
+
+## 環境
+
+| 項目               | 値                   |
+|--------------------|----------------------|
+| ホスト Claude Code | 2.1.352              |
+| sbx 内 Claude Code | 2.1.353              |
+| sbx                | v0.56.0              |
+| Node               | v26.14.0             |
+| Python（sbx 内）   | 3.14.11              |
+| サンドボックス     | `sbx-claude-channel` |
+
+- ホスト側のスクリプトは Node の型ストリップで `.ts` を直接実行する
+- sbx 内には node が無いため、sbx 内で動かすものは Python（標準ライブラリのみ）で書いた
+
+サンドボックスの構成：
+
+- プロジェクトの `sbxenv.yaml` から作成する。PATH を明示すると `~/.sbxenv.yaml` は読まれない
+
+```bash
+sbx env create .
+```
+
+- `sbxenv.yaml` で `workspace: ${{ env.projectDir }}/workspace` を指定し、ホストで動かすコード（`experiments/`）をサンドボックスから書き換えられないようにした
+- ホストのユーザー設定（CLAUDE.md、スキルなど）はマウントしていない
+- sbx 内の claude は `permissionMode=bypassPermissions` で動作する（sbx の既定）
+
+## 1. 既存機能の調査
+
+公式ドキュメント（code.claude.com/docs）と CLI のヘルプによる調査結果。「実測」と書いたもの以外はドキュメント上の記載。
+
+- Cross-session messaging：不可
+    - 同一マシンはセッションごとの Unix ドメインソケット（`CLAUDE_CODE_MESSAGING_SOCKET`）で直接通信し、別マシンは Remote Control 経由で通信する
+    - 「コンテナ内のセッションとホストのセッションは互いに届かない」とドキュメントに明記されている
+- Agent Teams：不可
+    - 通信は `~/.claude/teams/{team}/inboxes/` のメールボックス JSON ファイルで行う。teammate はホスト上で起動され、起動方法の差し替えは文書化されていない
+- Remote Control：未検証
+    - claude.ai 経由で中継される。sbx 内でのサインインと中継への到達が必要になり、認証情報をサンドボックスに置くことになるため試していない
+- Channels：可能（実測、3〜7 章）
+
+Channels について、ドキュメントで分かっていること：
+
+- channel は、実行中のセッションへイベントを push する MCP サーバー
+    - initialize の応答で `capabilities.experimental['claude/channel']` を宣言する
+    - `notifications/claude/channel`（`content` と `meta`）を送ると、セッションに `<channel source="..." ...>` として届く
+- 返信させたい場合は、channel サーバーが reply 用のツールを提供する
+    - permission relay（`claude/channel/permission`）を宣言すると、ツール実行の許可や拒否を外から返せる（今回は未検証）
+- channel サーバーは、Claude Code が stdio で起動するサブプロセスとして動く
+- 読み込み方
+    - 許可リストにあるプラグインは `--channels plugin:...` で読み込む
+    - 自作の channel は `--dangerously-load-development-channels server:<name>` で読み込む
+- 開発用フラグには、次の制約がある
+    - `-p` や Agent SDK から起動すると無視される
+    - 起動時に確認プロンプトが出るため、対話モードでしか使えない
+- 認証と組織のポリシー
+    - claude.ai か Console の認証が必要
+    - claude.ai の Team / Enterprise では、組織の管理者が channels を有効にしておく必要がある
+- Claude Code は通知を受け取っても確認応答を返さない。読み込まれていないサーバーからのイベントは、何も言わずに捨てられる
+- research preview であり、フラグの書き方とプロトコルは変わる可能性がある
