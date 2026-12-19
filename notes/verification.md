@@ -127,3 +127,27 @@ claude ──HTTP──▶ mcp-gateway ──stdio──▶ host-channel.ts（�
 - 指定できるサーバー名も `server:mcp-gateway` だけで、`server:relay` とは書けない
 
 以上から、ゲートウェイ経由では channel として使えない。下流サーバーのプロセスはゲートウェイが 1 つだけ起動して複数のクライアントで共有するため、通知の届け先を決められないという構造上の理由もある。
+
+## 5. 経路 B：ワークスペースのファイルをメールボックスにする（可）
+
+channel サーバー（`workspace/.relay/sbx_channel.py`）を sbx 内で動かし、ワークスペースのファイルで受け渡した。MCP 設定は `workspace/.relay/mcp.json`。
+
+```
+host ──追記──▶ workspace/.relay/inbox.jsonl ──▶ sbx_channel.py ──push──▶ sbx の claude
+host ◀──読む── workspace/.relay/outbox/*.json ◀── reply ツール ◀──────────┘
+```
+
+- ホストからの送信には `experiments/channel/relay-send.sh` を使う。`inbox.jsonl` に 1 行追記し、outbox に返信が出るまで待つ
+
+結果：
+
+- 待機中のセッションに `← relay: ...` としてメッセージが届き、claude が自分からターンを始めた。返信は reply ツールで outbox に届いた
+- 送ってから返信が届くまでは 2〜5 秒だった
+- 次のメッセージで「さっきの合言葉」を答えられ、会話のコンテキストは保たれた
+- 処理中（`sleep 20` を実行中）に 2 通送ると、ターンが終わるのを待たずに、同じターンの途中で割り込む形で届いた。claude はそれも含めて 1 ターンで処理し、返信を 2 回送った
+- `/exit` のあと、サンドボックス内に claude と channel サーバーのプロセスは残らなかった
+
+つまずいた点：
+
+- ワークスペースは virtiofs でマウントされている。ホストで作ったファイルは、サンドボックス内のディレクトリ一覧（readdir）にすぐには現れなかった（約 60 秒遅れた）
+- 名前を指定して開けば最新の内容が読めるので、inbox は決まった名前のファイルへの追記方式にした
