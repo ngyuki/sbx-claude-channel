@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "relay": {
+      "command": "python3",
+      "args": [".relay/sbx_channel.py"],
+      "env": { "RELAY_SOCKET": "/tmp/relay.sock" }
+    }
+  }
+}

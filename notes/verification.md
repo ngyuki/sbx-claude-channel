@@ -112,6 +112,14 @@ sbx exec -it sbx-claude-channel claude \
 - 起動時に「server:relay · no MCP server configured with that name」という表示が出たが、動作には影響しなかった
 - 組織のポリシーで channels がブロックされることはなかった
 
+channel サーバーとホストの間の受け渡しを、次の 3 つの経路で試した。
+
+| 経路                | 結果 | 送信から push まで       | 主な注意点                        |
+|---------------------|------|--------------------------|-----------------------------------|
+| A：MCP ゲートウェイ | 不可 | －                       | capability と通知が中継されない   |
+| B：ファイル         | 可   | 0.5 秒以内（ポーリング） | virtiofs で readdir が遅れる      |
+| C：stdio トンネル   | 可   | 数十ミリ秒以内           | 接続待ちの socat が残る           |
+
 ## 4. 経路 A：sbx の MCP ゲートウェイ経由（不可）
 
 ホストの Node で動く channel サーバー（`experiments/channel/host-channel.ts`）を、`sbxenv.yaml` の `mcp.servers` に登録した。
@@ -151,3 +159,34 @@ host ◀──読む── workspace/.relay/outbox/*.json ◀── reply ツー
 
 - ワークスペースは virtiofs でマウントされている。ホストで作ったファイルは、サンドボックス内のディレクトリ一覧（readdir）にすぐには現れなかった（約 60 秒遅れた）
 - 名前を指定して開けば最新の内容が読めるので、inbox は決まった名前のファイルへの追記方式にした
+
+## 6. 経路 C：`sbx exec` の stdio トンネル（可、推奨）
+
+ファイルの代わりに、`sbx exec -i` の stdin/stdout をトンネルにした。ポートの公開もネットワークポリシーの変更も不要で、接続は常にホストから始まる。
+
+```
+host クライアント ──▶ ホストの Unix ソケット（$XDG_RUNTIME_DIR/sbx-claude-channel/relay.sock, 0600）
+                       │ experiments/channel/tunnel.ts serve
+                       ▼
+                 sbx exec -i <sandbox> socat STDIO UNIX-LISTEN:/tmp/relay.sock
+                       ▲
+                 sbx_channel.py（RELAY_SOCKET=/tmp/relay.sock） ──push──▶ sbx の claude
+```
+
+- channel サーバーは `workspace/.relay/mcp-sock.json` で起動する。環境変数 `RELAY_SOCKET` を指定するとソケット方式になり、つながるまで 1 秒ごとにリトライする
+- 送受信は JSON Lines。ホストからは `{"msg_id", "content"}`、サンドボックスからは `{"type": "reply", "msg_id", "text"}` を送る
+- ホストからの送信には `node experiments/channel/tunnel.ts send MESSAGE` を使う
+
+結果：
+
+- トンネル単体の往復は約 2 ミリ秒だった。ホストが送ってから push されるまで、また reply からホストに届くまでも数十ミリ秒以内だった（ホストとサンドボックスで時計が少しずれているので、厳密には測れない）
+- 返信までの時間（2.5〜5 秒）は、ほぼモデルの処理時間だった
+- 待機中の起動、コンテキストの維持、処理中に届いたメッセージの扱いは、経路 B と同じだった
+- claude を再起動すると channel サーバーが切断し、socat が終了する。トンネルは 1 秒後に socat を起動し直し、新しい channel サーバーが自動でつなぎ直した
+
+つまずいた点：
+
+- 返信は接続中の全クライアントに配られる。最初は、処理中に送ったメッセージの送信側が、別のメッセージ宛ての返信を受け取ってしまった
+    - ホスト側で `msg_id` を付けて送り、channel サーバーはそれをそのまま claude に渡すようにした。claude は reply にその `msg_id` を付けて返すので、送信側は自分宛ての返信だけを待てる
+- 接続待ちの socat は stdin を読まないため、`sbx exec` のクライアントを止めても EOF に気づかず、サンドボックス内に残った（2 章と同じ現象）
+    - `tunnel.ts` は起動時と停止時に、サンドボックス内の socat を `pkill` で止めるようにした
