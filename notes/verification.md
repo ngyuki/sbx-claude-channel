@@ -88,3 +88,42 @@ Channels について、ドキュメントで分かっていること：
     - クライアントに SIGKILL を送ると、EOF を受けて終了した
 - シグナルはサンドボックス内に伝わらない。伝わるのは stdin の EOF だけ
 - 最初の試行で残った `sleep` は、後で確認したときには消えていた。sbx 側で何らかの回収が行われた可能性があるが、条件は特定できていない
+
+## 3. channel サーバーと起動方法
+
+channel サーバーは最小限の機能だけを持たせた。
+
+- initialize で `experimental['claude/channel']` と `tools` を宣言する
+- `instructions` で、メッセージが別のエージェントから届くこと、返信は reply ツールで送ることを伝える
+- ホストから届いたメッセージを `notifications/claude/channel` で push する。`meta.msg_id` でメッセージを識別する
+- `reply(msg_id, text)` ツールで受け取った返信を、ホストへ返す
+
+sbx 内の claude は、tmux の別ペインで対話モードで起動する。
+
+```bash
+sbx exec -it sbx-claude-channel claude \
+  --mcp-config <channel サーバーの MCP 設定> \
+  --strict-mcp-config \
+  --dangerously-load-development-channels server:relay
+```
+
+- 起動時に開発用 channel の警告が出るので、人がペインで承認する
+- `--strict-mcp-config` で、sbx の MCP ゲートウェイや claude.ai のコネクタを読み込まないようにした
+- 起動時に「server:relay · no MCP server configured with that name」という表示が出たが、動作には影響しなかった
+- 組織のポリシーで channels がブロックされることはなかった
+
+## 4. 経路 A：sbx の MCP ゲートウェイ経由（不可）
+
+ホストの Node で動く channel サーバー（`experiments/channel/host-channel.ts`）を、`sbxenv.yaml` の `mcp.servers` に登録した。
+
+```
+claude ──HTTP──▶ mcp-gateway ──stdio──▶ host-channel.ts（ホスト）
+```
+
+- サンドボックス内の claude からは、`mcp-gateway`（`http://mcp-gateway.docker.internal/mcp`）という 1 つの HTTP MCP サーバーとして見える。登録したサーバーは、その後ろにぶら下がる
+- ゲートウェイは下流のサーバーに対してはクライアント（`docker-sbx 0.1.0`）として振る舞い、複数のサーバーのツールをまとめて見せる
+- ゲートウェイの initialize 応答の capabilities は `logging` / `prompts` / `resources` / `tools` だけで、`experimental['claude/channel']` が含まれていなかった。下流サーバーの `instructions` は `### relay` という見出し付きで中継されていた
+- ゲートウェイの SSE ストリームを開いた状態で、下流サーバーに `notifications/claude/channel` を送らせた。下流サーバーのログには送信が記録されたが、SSE ストリームには何も流れてこなかった
+- 指定できるサーバー名も `server:mcp-gateway` だけで、`server:relay` とは書けない
+
+以上から、ゲートウェイ経由では channel として使えない。下流サーバーのプロセスはゲートウェイが 1 つだけ起動して複数のクライアントで共有するため、通知の届け先を決められないという構造上の理由もある。
