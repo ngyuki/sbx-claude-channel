@@ -1,0 +1,9 @@
+schemaVersion: "1"
+name: sbx-claude-channel
+
+agent: claude
+
+workspace: ${{ env.projectDir }}/workspace
+
+env:
+  LANG: C.UTF-8
