@@ -7,11 +7,3 @@ workspace: ${{ env.projectDir }}/workspace
 
 env:
   LANG: C.UTF-8
-
-# 経路 A の検証用：ホストで動く channel サーバーを MCP ゲートウェイ経由でサンドボックスにつなぐ（notes/verification.md の 4 章。ゲートウェイが中継しないため不可）
-# experiments/channel/ はサンドボックスにマウントされないので、中から書き換えられない
-mcp:
-  servers:
-    - name: relay
-      command: node
-      args: ["${{ env.projectDir }}/experiments/channel/host-channel.ts"]

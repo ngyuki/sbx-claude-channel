@@ -142,7 +142,7 @@ channel サーバーとホストの間の受け渡しを、次の 3 つの経路
 
 ## 4. 経路 A：sbx の MCP ゲートウェイ経由（不可）
 
-ホストの Node で動く channel サーバー（`experiments/channel/host-channel.ts`）を、`sbxenv.yaml` の `mcp.servers` に登録した。
+ホストの Node で動く channel サーバー（`experiments/channel/host-channel.ts`）を、`sbxenv.yaml` の `mcp.servers` に登録した。検証後、この登録は `sbxenv.yaml` から削除した。
 
 ```
 claude ──HTTP──▶ mcp-gateway ──stdio──▶ host-channel.ts（ホスト）
