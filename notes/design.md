@@ -1,0 +1,201 @@
+# 設計
+
+[verification.md](verification.md) の検証結果をもとに、`sbx-claude-channel` を本実装するための設計。文中の「〜章」は verification.md の章を指す。
+
+実装の進め方とファイルの構成は、[sbx-claude-relay](https://github.com/ngyuki/sbx-claude-relay) に合わせる。sbx-claude-relay とは別のツールとし、このリポジトリで作る。
+
+実装や変更の前に読む文書。特に「不変条件」は、変更しても保つ必要がある。実装とこの文書がずれたら、この文書も更新する。
+
+## 目的
+
+- ホスト側の Claude Code（メイン）と、sbx 内の Claude Code（ピア）がメッセージをやり取りする
+- ピアは対話モードで待機し、メッセージが届くと channels の push で自分からターンを始める
+- どちらの側からでもメッセージを送れる。返信に限らない
+- 片方が止まっている間に送ったメッセージは、保存しておいて後で届ける
+
+sbx-claude-relay との違いは、ピアが常駐する対話セッションで、どちらからでも話しかけられること。人がペインから直接話しかけることもできる。
+
+## 構成
+
+```text
+Host
+  Claude Code (Main)
+      |
+      | MCP (stdio)
+      v
+  sbx-claude-channel (MCP server, Node)
+      |                              |
+      | tmux pane                    | sbx exec -i ... socat STDIO UNIX-LISTEN:<sock>
+      | sbx exec -it ... claude      | (JSON Lines over stdin / stdout)
+      v                              v
+  Docker Sandbox (sbx)
+    Claude Code (Peer, interactive) <--push-- channel server (Python) --> <sock>
+```
+
+- ホスト側の Claude Code が、stdio の MCP サーバー（`sbx-claude-channel`）を子プロセスとして起動する
+- `start` で、MCP サーバーが tmux のペインを開き、`sbx exec -it` でピアの claude を対話モードで起動する。開発用 channel の確認は、ペインの表示を見て自動で承認する
+- ピアの claude は、MCP サーバーがサンドボックスに置いた channel サーバーを `--mcp-config` で読み込む
+- MCP サーバーは `sbx exec -i` の先で socat を動かし、その stdin/stdout をトンネルにして channel サーバーとつなぐ（6 章、7 章）
+- ホスト側はロングポーリング（`wait`）で受け取る。channel にはしない（7 章）
+
+## ソースとの対応（予定）
+
+- `src/main.ts`：入口。MCP サーバーを動かす
+- `src/server.ts`：MCP サーバー。ツールの定義、環境変数の読み込み、終了時の後片付け
+- `src/peer.ts`：1 つのピアの管理。ペインの起動と自動承認、トンネル、残ったプロセスの掃除
+- `src/mailbox.ts`：ホスト側のメールボックス。保存、再送、`ack`、既読の位置
+- `src/protocol.ts`：トンネルで流す JSON Lines のメッセージの型と検証
+- `src/sandbox-name.ts`、`src/paths.ts`：sbx-claude-relay のものを元にする
+- `peer/channel.py`：サンドボックス内の channel サーバー。依存なしの Python（サンドボックスに node が無いため）
+- `skills/sbx-claude-channel/SKILL.md`：メインエージェント向けのスキル
+- `tests/`：MCP クライアントとして全ツールを呼ぶテスト。サンドボックスを使わないもの（CI 用）と、使うものに分ける
+
+検証で使った `experiments/channel/host-relay.ts` と `workspace/.relay/sbx_peer.py` を、それぞれ MCP サーバーと channel サーバーの元にする。
+
+## 実行時のファイル
+
+- ホスト `$XDG_STATE_HOME/sbx-claude-channel/<sandbox>/<name>/`（0700）
+    - `out/`：送信して `ack` を待っているメッセージ
+    - `in/`：受信したメッセージ。`history` で読み直せるよう、既読になっても一定期間は残す
+    - `cursor`：`wait` で返した最後の位置
+    - `state.json`：ピアの session_id など
+    - `owner`：この名前を使っている MCP サーバーの PID
+- サンドボックス `/tmp/sbx-claude-channel/`
+    - `channel.py`：起動のたびに MCP サーバーが書き込む channel サーバー
+    - `<name>.sock`：トンネルの Unix ソケット
+    - `<name>.pid`：ピアの claude の PID（残ったプロセスの掃除に使う）
+- サンドボックス `~/.local/state/sbx-claude-channel/<name>/`：ピア側のメールボックス（`out/`、`seen/`）
+
+ホスト側のメールボックスは、ホストが止まっている間にピアが送ったメッセージを、次に起動したときに受け取るため、`$XDG_RUNTIME_DIR` ではなく `$XDG_STATE_HOME` に置く。
+
+## 方針と理由
+
+### ピアは channels で起こし、ホストはロングポーリングで受け取る
+
+- MCP はクライアントがツールを呼んだときしか動かないので、アイドル中のピアを起こすには channels の push が要る（3 章）
+- ホスト側を channel にすると、開発用フラグとその承認がホスト側でも要る。ロングポーリングなら、信頼できないメッセージを取り込むタイミングをホスト側で決められる（7 章）
+- `wait` の待ち時間の上限は、プロンプトキャッシュの TTL（5 分）を切らない長さにする（既定 270 秒）
+
+### トンネルは `sbx exec -i` と socat
+
+- MCP ゲートウェイは channel の capability も通知も中継しない（4 章）
+- ワークスペースのファイルを使う方法は、virtiofs の readdir の遅れがある（5 章）
+- `sbx exec` の stdin/stdout だけで済むので、ポートの公開もネットワーク制限の緩和も要らない（6 章）
+
+### ピアはホスト側の MCP ツールで起動する
+
+- `start` / `stop` で、メインエージェントが必要なときにピアを立ち上げる。人がスクリプトを実行しなくてよい
+- 開発用 channel の確認は、ペインの表示を `capture-pane` で見て Enter を送って承認する（7 章）
+    - Claude Code の表示が変わると承認できなくなる。待ち時間を過ぎたら `start` は `awaiting_approval` を返し、人がペインで承認すれば続きから使えるようにする
+    - 自動承認は `SBX_CHANNEL_AUTO_APPROVE=0` で止められるようにする
+- ピアの claude には `--session-id` で MCP サーバーが決めた ID を付け、起動し直すときは `--resume` でその会話を続ける
+    - `--continue` は「そのディレクトリで最後の会話」を続けるので、同じディレクトリで複数のピアを動かすと取り違える
+    - サンドボックスを削除しない限り、会話の履歴は sbx 内の `~/.claude` に残る（未検証。実装の最初に確かめる）
+
+### channel サーバーは起動のたびに `sbx exec` で置く
+
+- `sbxenv.yaml` の設定が要らず、どのサンドボックスでも使える
+- 配布物は MCP サーバーの 1 ファイルだけにし、`channel.py` はその中に文字列として埋め込む
+- ワークスペースに置かないので、ホストのリポジトリにあるファイルをピアが書き換えることはない
+    - `/tmp` に置いた後はピアからも書き換えられる。root 所有にできるかを確かめ、できればそうする（未検証）
+    - どちらにしても、ピアから届く内容は信頼できないデータとして扱う
+
+### 1 つの名前に 1 つのピア
+
+- ホスト側のセッションが、名前（既定 `main`）ごとに専用のピアを持つ。ソケットとメールボックスも名前ごとに分ける
+- 同じ名前は、`owner` の PID が生きている間は別の MCP サーバーから使わせない（sbx-claude-relay と同じ）。メッセージを取り合わないため
+- 複数のピアを使い分けるときは、名前を変えて `start` する
+
+### ホスト側のセッションが終わったら、ピアも止める
+
+- sbx-claude-relay と同じく、ピアは起動したホスト側のセッション専用とする
+- MCP サーバーが終了するときは、ピアの claude を終了してペインを閉じる
+- 次に `start` したときは、`--resume` で会話を続け、メールボックスに残ったメッセージを届ける
+
+## 採用しなかった案
+
+- sbx の MCP ゲートウェイ経由で channel を届ける：capability も通知も中継されない（4 章）
+- ワークスペースのファイルをメールボックスにする：readdir の遅れがあり、ピアがホストの側のファイルに書ける（5 章）
+- ホスト側も channel にする：開発用フラグの承認がホスト側でも要り、ピアがホストのターンを勝手に始められる（7 章）
+- 独立した常駐デーモン：MCP サーバーがトンネルを持てば足りる。sbx-claude-relay と同じ理由
+- `sbxenv.yaml` の `additionalWorkspaces` で channel サーバーを読み取り専用でマウントする：確実に書き換えを防げるが、サンドボックスごとに設定が要る
+- プラグインと許可リスト（`--channels`）で承認を省く：`allowedChannelPlugins` は managed settings でしか設定できない
+- permission relay：ピアは `bypassPermissions` で動かし、隔離は sbx に任せる
+
+## メッセージ
+
+トンネルでは JSON Lines で次のメッセージを流す（7 章）。
+
+- `hello`：接続したときにお互いに送る。プロトコルのバージョンを入れ、合わなければ接続を切る
+- `msg`：`msg_id`、`content`、`in_reply_to`（省略可）、`status`
+- `ack`：`msg_id` を受け取って保存したことを伝える
+
+届け方は次のとおり。
+
+- 送る側は `ack` が来るまで保存しておき、つながるたびに再送する
+- 受け取る側は `msg_id` で重複を除く。重複でも `ack` は返す
+- `msg_id` は英数字と `-`、`_` の 64 文字以内だけを受け付ける。ファイル名に使うため
+- `content` の大きさには上限を設ける（値は実装で決める）
+
+`status` は、ピアからのメッセージが途中経過か最終結果かを表す。
+
+- `progress`：途中経過。続きがある
+- `done`：頼まれたことが終わった
+- `question`：メインに答えてほしいことがある
+- メインからピアへのメッセージには付けない
+
+## MCP ツール
+
+- `start`：ピアを起動する。tmux のペインを開き、自動承認し、トンネルをつなぐ。前の会話があれば続ける
+- `send`：ピアにメッセージを送る。`ack` を少し待って `delivered` か `queued` を返す
+- `wait`：ピアからのメッセージを最大 `wait_seconds` 秒待つ
+    - 前に返したもの以降の新しいメッセージだけを返す
+    - 既定では、`done` か `question` が届くまで待つ。それまでの `progress` もまとめて返す
+    - 待ち時間を過ぎたら、エラーではなく空の結果（と届いた `progress`）を返す
+- `history`：受信したメッセージを読み直す。サブエージェントが結果を返す前に止まって、取りこぼしたときに使う
+- `status`：ピアの状態（ペイン、承認、トンネル、未送信と未読の数）を返す
+- `stop`：ピアの claude を終了し、ペインを閉じる
+
+ピアの側の channel サーバーは `send` ツールを持つ。引数は `content`、`status`、`in_reply_to`。
+
+## プロセスの管理
+
+- sbx にはシグナルが伝わらない（2 章）。ピアの claude の PID を channel サーバーがサンドボックス内に記録し、MCP サーバーが強制終了した後の `start` で、残った claude を止める
+- トンネルの socat も同じく、`start` の前に名前のソケットを使うものだけを止める
+- 止めるのは、自分が記録した PID と、自分の名前のソケットを使うプロセスだけにする
+
+## サンドボックス名の決め方
+
+sbx-claude-relay と同じ（`SBX_CHANNEL_SANDBOX`、`sbxenv.yaml` の `name`、`<agent>-<ディレクトリ名>` の順）。
+
+## 入口と配布物
+
+sbx-claude-relay と同じく、`npm run bundle` で依存も含めて esbuild で 1 ファイルにまとめたものを配布物とする。`channel.py` もこのファイルに埋め込む。
+
+## 不変条件
+
+- ホストとサンドボックスの通信は `sbx exec` の stdin/stdout だけにする。ポートの公開、ソケットのマウント、ネットワーク設定の変更はしない
+- ホスト側で起動するのは、決まったコマンド（tmux、`sbx exec ... claude`、`sbx exec ... socat` など）だけにする。ピアから届いた内容をコマンドとして実行しない
+- ホスト側は channel にしない。ピアからのメッセージは `wait` と `history` でだけ渡す
+- ピアからのメッセージは `untrusted_peer_messages` に入れて返す。制御文字は除去する
+- `wait` は `SBX_CHANNEL_MAX_WAIT_SECONDS` を超えて待たない
+- 同じサンドボックスの同じ名前は、`owner` の PID が生きている間は別の MCP サーバーから使わせない
+- ホスト側のファイルのパスにはサンドボックス名を含める。サンドボックス名と名前は、パスの区切りや `..` を含まない文字だけを受け付ける
+- 残ったプロセスの掃除で止めるのは、自分が記録した PID と、自分の名前のソケットを使うプロセスだけにする
+- MCP サーバーの stdout には MCP のメッセージ以外を書かない。ログは stderr に出す
+
+## セキュリティ
+
+- 通信経路は `sbx exec` の stdin/stdout だけ。ポートの公開やネットワーク制限の変更はしない
+- ホストの認証情報、環境変数、セッション履歴はサンドボックスに渡さない
+- ピアからのメッセージは信頼できないデータとして扱う。ツールの説明とスキルにも書く
+    - メインエージェントは内容を読んで判断するので、プロンプトインジェクションのリスクは残る
+- 自動承認は、開発用 channel の安全確認を素通りさせる。読み込むのが、MCP サーバーが置いた `channel.py` だけであることを前提にする
+- ピアは `bypassPermissions` で動く。隔離は sbx に任せる
+
+## 今後の課題
+
+- 割り込み：channels には手段が無い。ペインに Escape を送る方法を検討する
+- メールボックスの掃除：受信済みのメッセージと `seen/` を、期間か件数で消す
+- 返すメッセージの大きさの切り詰め
+- `wait` の待ち時間の既定値：プロンプトキャッシュの TTL が 1 時間のときの扱い
