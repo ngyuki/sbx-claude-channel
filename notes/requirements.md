@@ -19,15 +19,16 @@ Claude Code の channels（research preview）は、MCP サーバーから実行
 
 ```text
 Host
-  Claude Code / 送信元
+  Claude Code（メイン）
       |
-      | メッセージ / 返信
+      | MCP ツールで送受信
       |
       v
   Docker Sandbox (sbx)
     channel サーバー ──push──▶ Claude Code（対話モードで待機）
 ```
 
+- ホスト側とサンドボックス側の Claude Code は、どちらからでもメッセージを送れる
 - 両者は異なるカーネル上で動作することを前提とする（sbx は microVM）
 
 ## 機能要件
@@ -35,8 +36,11 @@ Host
 - ホスト側から sbx 内の Claude Code にメッセージを送信できること
 - sbx 内の Claude Code がアイドル状態で待機し、メッセージを受け取ると自分からターンを始めること
 - sbx 内の Claude Code の返信をホスト側で受け取れること
+- sbx 内の Claude Code からも、返信に限らずホスト側へメッセージを送れること
+- ホスト側の Claude Code が、MCP ツールで直接送受信できること
 - 同じエージェントに複数回メッセージを送信でき、会話コンテキストが維持されること
 - 処理中に届いたメッセージの扱いを確認すること
+- 受信側の Claude Code が起動していない間に送ったメッセージを失わないこと
 - 人間が手動でメッセージを仲介する必要がないこと
 - 既存の Claude Code の認証方式を利用できること
 - sbx によるセキュリティ境界を維持すること

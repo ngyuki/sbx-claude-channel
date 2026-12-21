@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sbx-relay": {
+      "command": "node",
+      "args": ["${RELAY_ROOT:-.}/experiments/channel/host-relay.ts"]
+    }
+  }
+}
