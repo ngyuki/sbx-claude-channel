@@ -38,17 +38,17 @@ Host
 - MCP サーバーは `sbx exec -i` の先で socat を動かし、その stdin/stdout をトンネルにして channel サーバーとつなぐ（6 章、7 章）
 - ホスト側はロングポーリング（`wait`）で受け取る。channel にはしない（7 章）
 
-## ソースとの対応（予定）
+## ソースとの対応
 
 - `src/main.ts`：入口。MCP サーバーを動かす
 - `src/server.ts`：MCP サーバー。ツールの定義、環境変数の読み込み、終了時の後片付け
 - `src/peer.ts`：1 つのピアの管理。ペインの起動と自動承認、トンネル、残ったプロセスの掃除
-- `src/mailbox.ts`：ホスト側のメールボックス。保存、再送、`ack`、既読の位置
-- `src/protocol.ts`：トンネルで流す JSON Lines のメッセージの型と検証
+- `src/mailbox.ts`：ホスト側のメールボックスと、トンネルで流す JSON Lines のプロトコル。保存、再送、`ack`、既読の位置
 - `src/sandbox-name.ts`、`src/paths.ts`：sbx-claude-relay のものを元にする
 - `peer/channel.py`：サンドボックス内の channel サーバー。依存なしの Python（サンドボックスに node が無いため）
 - `skills/sbx-claude-channel/SKILL.md`：メインエージェント向けのスキル
-- `tests/`：MCP クライアントとして全ツールを呼ぶテスト。サンドボックスを使わないもの（CI 用）と、使うものに分ける
+- `tests/startup.ts`：サンドボックスと API を使わずに、MCP サーバーの起動、ツールの一覧、`status` を確かめる
+- `tests/mailbox.ts`：ホストのローカルの socat で `src/mailbox.ts` と `peer/channel.py` をつなぎ、送受信、再送、重複の除去、`wait`、`history` を確かめる
 
 検証で使った `experiments/channel/host-relay.ts` と `workspace/.relay/sbx_peer.py` を、それぞれ MCP サーバーと channel サーバーの元にする。
 
@@ -60,8 +60,8 @@ Host
     - `cursor`：`wait` で返した最後の位置
     - `state.json`：ピアの session_id など
     - `owner`：この名前を使っている MCP サーバーの PID
-- サンドボックス `/tmp/sbx-claude-channel/`
-    - `channel.py`：起動のたびに MCP サーバーが書き込む channel サーバー
+- サンドボックス `/tmp/sbx-claude-channel/channel.py`：起動のたびに MCP サーバーが root で書き込む channel サーバー（ディレクトリは 0755、ファイルは 0644 で root 所有）
+- サンドボックス `/tmp/sbx-claude-channel-run/`（エージェントのユーザーが所有）
     - `<name>.sock`：トンネルの Unix ソケット
     - `<name>.pid`：ピアの claude の PID（残ったプロセスの掃除に使う）
 - サンドボックス `~/.local/state/sbx-claude-channel/<name>/`：ピア側のメールボックス（`out/`、`seen/`）
@@ -88,7 +88,12 @@ Host
 - 開発用 channel の確認は、ペインの表示を `capture-pane` で見て Enter を送って承認する（7 章）
     - Claude Code の表示が変わると承認できなくなる。待ち時間を過ぎたら `start` は `awaiting_approval` を返し、人がペインで承認すれば続きから使えるようにする
     - 自動承認は `SBX_CHANNEL_AUTO_APPROVE=0` で止められるようにする
-- ピアの claude には `--session-id` で MCP サーバーが決めた ID を付け、起動し直すときは `--resume` でその会話を続ける
+- ペインは `tmux split-window` で開き、中では `sh -c` でスクリプトを動かす。ユーザーの既定のシェル（fish など）に依存しないため
+    - 開き方は `SBX_CHANNEL_SPLIT_ARGS` で変えられる（既定 `-d -v -b -l 40%`。上がピア、下がメイン）
+    - claude が異常終了したときは、エラーが読めるよう Enter を待ってからペインを閉じる
+    - 開発用 channel 以外の確認（フォルダの信頼など）には、自動では答えない
+- ピアの claude には `--mcp-config` に JSON の文字列を直接渡し、`--strict-mcp-config` でほかの MCP サーバーを読み込ませない。サーバー名は `sbx-claude-channel`
+- ピアの claude には `--session-id` で MCP サーバーが決めた ID を付け、起動し直すときは `--resume` でその会話を続ける。session_id は `state.json` に記録し、`start` の `resume_last` で使う（sbx-claude-relay と同じ形）
     - `--continue` は「そのディレクトリで最後の会話」を続けるので、同じディレクトリで複数のピアを動かすと取り違える
     - サンドボックスを削除しない限り、会話の履歴は sbx 内の `~/.claude` に残る（未検証。実装の最初に確かめる）
 
@@ -97,7 +102,7 @@ Host
 - `sbxenv.yaml` の設定が要らず、どのサンドボックスでも使える
 - 配布物は MCP サーバーの 1 ファイルだけにし、`channel.py` はその中に文字列として埋め込む
 - ワークスペースに置かないので、ホストのリポジトリにあるファイルをピアが書き換えることはない
-    - `/tmp` に置いた後はピアからも書き換えられる。root 所有にできるかを確かめ、できればそうする（未検証）
+    - `sbx exec -u root` で書き込み、root 所有にする。ピアのエージェントが sudo を使えるなら効果は無いので、E2E のときに確かめる
     - どちらにしても、ピアから届く内容は信頼できないデータとして扱う
 
 ### 1 つの名前に 1 つのピア
@@ -126,7 +131,7 @@ Host
 
 トンネルでは JSON Lines で次のメッセージを流す（7 章）。
 
-- `hello`：接続したときにお互いに送る。プロトコルのバージョンを入れ、合わなければ接続を切る
+- `hello`：接続したときにお互いに送る。プロトコルのバージョン（`version: 1`）を入れ、合わなければ接続を切る
 - `msg`：`msg_id`、`content`、`in_reply_to`（省略可）、`status`
 - `ack`：`msg_id` を受け取って保存したことを伝える
 
@@ -135,7 +140,7 @@ Host
 - 送る側は `ack` が来るまで保存しておき、つながるたびに再送する
 - 受け取る側は `msg_id` で重複を除く。重複でも `ack` は返す
 - `msg_id` は英数字と `-`、`_` の 64 文字以内だけを受け付ける。ファイル名に使うため
-- `content` の大きさには上限を設ける（値は実装で決める）
+- `content` は 100,000 文字まで。超えるものは送る側で拒否する
 
 `status` は、ピアからのメッセージが途中経過か最終結果かを表す。
 
@@ -146,15 +151,25 @@ Host
 
 ## MCP ツール
 
-- `start`：ピアを起動する。tmux のペインを開き、自動承認し、トンネルをつなぐ。前の会話があれば続ける
-- `send`：ピアにメッセージを送る。`ack` を少し待って `delivered` か `queued` を返す
-- `wait`：ピアからのメッセージを最大 `wait_seconds` 秒待つ
+- `start`（`name`、`cwd`、`model`、`resume_last`、`resume_session_id`）
+    - ピアを起動する。tmux のペインを開き、自動承認し、トンネルをつなぐ
+    - `resume_last` か `resume_session_id` を付けると、前の会話を続ける
+- `send`（`name`、`content`、`in_reply_to`）：ピアにメッセージを送る。`ack` を少し待って `delivered` か `queued` を返す
+- `wait`（`name`、`wait_seconds`、`until`）：ピアからのメッセージを最大 `wait_seconds` 秒待つ
     - 前に返したもの以降の新しいメッセージだけを返す
-    - 既定では、`done` か `question` が届くまで待つ。それまでの `progress` もまとめて返す
+    - `until: "final"`（既定）では、`done` か `question` が届くまで待つ。それまでの `progress` もまとめて返す
+    - `until: "any"` では、何か 1 つ届いたら返す
     - 待ち時間を過ぎたら、エラーではなく空の結果（と届いた `progress`）を返す
-- `history`：受信したメッセージを読み直す。サブエージェントが結果を返す前に止まって、取りこぼしたときに使う
-- `status`：ピアの状態（ペイン、承認、トンネル、未送信と未読の数）を返す
-- `stop`：ピアの claude を終了し、ペインを閉じる
+- `history`（`name`、`limit`）：受信したメッセージを新しい順に読み直す。サブエージェントが結果を返す前に止まって、取りこぼしたときに使う
+- `status`（`name`）：ピアの状態（ペイン、承認、トンネル、未送信と未読の数）を返す
+- `stop`（`name`）：ピアの claude を終了し、ペインを閉じる
+
+## 環境変数
+
+- `SBX_CHANNEL_SANDBOX`：対象のサンドボックス名
+- `SBX_CHANNEL_MAX_WAIT_SECONDS`：`wait` で待つ時間の上限（既定 270）
+- `SBX_CHANNEL_AUTO_APPROVE`：`0` で開発用 channel の自動承認を止める（既定 `1`）
+- `SBX_CHANNEL_SPLIT_ARGS`：ペインを開く `tmux split-window` のオプション（既定 `-d -v -b -l 40%`）
 
 ピアの側の channel サーバーは `send` ツールを持つ。引数は `content`、`status`、`in_reply_to`。
 
