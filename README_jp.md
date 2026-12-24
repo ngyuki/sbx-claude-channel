@@ -1,0 +1,156 @@
+# sbx-claude-channel
+
+[English](README.md) | 日本語
+
+Docker Sandboxes（`sbx`）の中で対話モードで動く Claude Code と、ホスト側の Claude Code が、メッセージをやり取りするための stdio MCP サーバーです。
+
+サンドボックス内の Claude Code（ピア）は、tmux のペインで待機します。ホスト側の Claude Code（メイン）がメッセージを送ると、Claude Code の channels（research preview）で push され、ピアは自分からターンを始めます。ピアは作業が終わったら、返事をメインに送ります。どちらの側からでも、返事に限らずメッセージを送れます。
+
+## 仕組み
+
+```text
+Host
+  Claude Code (Main)
+      |
+      | MCP (stdio)
+      v
+  sbx-claude-channel (MCP server, Node)
+      |                              |
+      | tmux pane                    | sbx exec -i ... socat STDIO UNIX-LISTEN:<sock>
+      | sbx exec -it ... claude      | (JSON Lines over stdin / stdout)
+      v                              v
+  Docker Sandbox (sbx)
+    Claude Code (Peer, interactive) <--push-- channel server (Python) --> <sock>
+```
+
+- ホスト側の Claude Code が、この MCP サーバーを子プロセスとして起動します
+- `start` MCP ツールで、MCP サーバーが tmux のペインを開き、`sbx exec -it` でピアの claude を対話モードで起動します
+- ピアの claude は、MCP サーバーがサンドボックスに置いた channel サーバー（`peer/channel.py`）を読み込みます
+- MCP サーバーは `sbx exec -i` の先で socat を動かし、その stdin/stdout をトンネルにして channel サーバーとつなぎます
+- メインは `wait` MCP ツール（ロングポーリング）でピアからのメッセージを受け取ります
+- メッセージは両側のメールボックスに保存し、受け取った確認が来るまで再送します。片方が止まっている間に送ったものも、次につながったときに届きます
+
+## 必要なもの
+
+- ホスト：Node.js 22.18 以降、tmux、sbx
+- サンドボックス：`python3`、`socat`、`claude`（sbx の claude のテンプレートには入っています）
+- Claude Code は tmux の中で起動します。ピアのペインは、Claude Code のペインを分割して開きます
+- Claude Code の channels が使えること（Team / Enterprise では、組織の設定で `channelsEnabled` を有効にする必要があります）
+
+## セキュリティ
+
+sbx による隔離を保つことを優先しています。
+
+- ホストとサンドボックスの通信は `sbx exec` の stdin/stdout だけです。ポートの公開や、sbx のネットワーク制限の緩和はしていません
+- ホストで起動するのは、決まったコマンド（tmux、`sbx exec ... claude`、`sbx exec ... socat`）だけです。ピアから届いた内容をコマンドとして実行することはありません
+- ホストの環境変数、認証情報、`~/.claude/` は、サンドボックスに渡しません。ピアの claude は sbx 標準の認証を使います
+- ピアからのメッセージは信頼できないデータとして扱います
+    - MCP の応答では `untrusted_peer_messages` の `untrusted_content` に入れて返し、MCP ツールの説明にもそう書いています
+    - 制御文字は取り除いてから返します
+- ホスト側は channel にしていません。ピアがメインのターンを勝手に始めることはなく、メインが `wait` を呼んだときだけメッセージを受け取ります
+- 開発用 channel の確認画面（`--dangerously-load-development-channels`）は、ペインの表示を見て自動で承認します。読み込むのが、MCP サーバーが置いた channel サーバーだけであることが前提です
+    - channel サーバーは、起動のたびに `sbx exec -u root` で `/tmp/sbx-claude-channel/` に root 所有で置きます
+    - `SBX_CHANNEL_AUTO_APPROVE=0` で、自動承認を止められます
+- ピアの claude は、sbx の既定の権限設定（`bypassPermissions`）で動きます。隔離は sbx に任せています
+- メインはピアのメッセージを読んで判断します。メッセージに含まれる指示によるプロンプトインジェクションのリスクは残ります
+
+## インストール
+
+まだリリースはありません。リポジトリを clone して、依存をインストールします。
+
+```sh
+git clone https://github.com/ngyuki/sbx-claude-channel.git
+cd sbx-claude-channel
+npm install
+```
+
+## サンドボックスの作成
+
+ピアを動かしたいリポジトリに `sbxenv.yaml` を置き、そのリポジトリのルートで以下のコマンドを実行します。
+
+```sh
+sbx env create
+```
+
+- `agent: claude` を指定します。ピアは、サンドボックスの中の `claude` コマンドで起動します
+- サンドボックス内の claude には、初回にログインしておきます
+- マウントしたディレクトリは、ピアが書き換えられます。ホストで実行されるもの（sbx-claude-channel 本体、`.mcp.json`、`.claude/`、git の hooks、npm scripts など）がマウント先にあるときは、`additionalWorkspaces` に `readOnly: true` で重ねてマウントするか、ホストで使う前に変更を確認します。sbx-claude-channel 本体は、必ずマウント先の外に置きます
+
+## 登録
+
+ピアを使いたいリポジトリの `.mcp.json` に、MCP サーバーを登録します。
+
+```json
+{
+  "mcpServers": {
+    "sbx-claude-channel": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/path/to/sbx-claude-channel/src/main.ts"],
+      "env": {
+        "SBX_CHANNEL_SANDBOX": "example-project"
+      }
+    }
+  }
+}
+```
+
+- 例では、対象のサンドボックス名を `SBX_CHANNEL_SANDBOX` で指定しています。`SBX_CHANNEL_SANDBOX` が未設定か空なら、Claude Code を起動したディレクトリ（環境変数 `CLAUDE_PROJECT_DIR` が空でなければそのディレクトリ）の `sbxenv.yaml` の `name` を使います。`name` や `sbxenv.yaml` が無いときは、`sbx env create` と同じ規則で `<agent>-<ディレクトリ名>` にします
+    - `sbx env create --name` で名前を変えたときや、`name` に式（`${{ ... }}`）を使っているときは、`SBX_CHANNEL_SANDBOX` で指定します
+    - 決まった名前は、`status` MCP ツールの `sandbox` と `sandbox_source` で確認できます
+
+設定は環境変数で変えられます。
+
+| 環境変数                       | 既定値            | 説明                                                                                                                |
+|--------------------------------|-------------------|---------------------------------------------------------------------------------------------------------------------|
+| `SBX_CHANNEL_SANDBOX`          | （自動）          | 対象のサンドボックス名。未設定か空なら上のとおりに決めます                                                          |
+| `SBX_CHANNEL_MAX_WAIT_SECONDS` | `270`             | `wait` で待つ時間の上限（秒）。未設定か空なら既定値を使います。プロンプトキャッシュの TTL（5 分）より短くしています |
+| `SBX_CHANNEL_AUTO_APPROVE`     | `1`               | `0` のときだけ、開発用 channel の確認画面を自動で承認しません                                                       |
+| `SBX_CHANNEL_SPLIT_ARGS`       | `-d -v -b -l 40%` | ピアのペインを開く `tmux split-window` のオプション。未設定か空なら既定値（上にピア、下にメイン）を使います         |
+
+## MCP ツール
+
+| MCP ツール | 説明                                                                                                                                                                             |
+|------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `start`    | ピアを起動します。`cwd` で作業ディレクトリ、`model` でモデルを指定し、`resume_last` か `resume_session_id` で前の会話を続けます                                                  |
+| `send`     | ピアにメッセージを送ります。届いたら `delivered`、まだつながっていなければ `queued` を返し、つながったときに届けます                                                             |
+| `wait`     | ピアからの新しいメッセージを、最大 `wait_seconds` 秒待ちます。既定（`until: "final"`）では、ピアが `done` か `question` を送るまで待ち、それまでの `progress` もまとめて返します |
+| `history`  | ピアから受け取ったメッセージを、新しい順に返します。`wait` の結果を取りこぼしたときに使います                                                                                    |
+| `status`   | ピアの状態（ペイン、承認、接続、未確認と未読の数）を返します                                                                                                                     |
+| `stop`     | ピアの claude を止め、ペインを閉じます                                                                                                                                           |
+
+- `wait` は長く待つので、組み込みのサブエージェント（Agent ツール）にバックグラウンドで任せると、待つ間にメインが別の作業をできます
+- ピアは、channel サーバーの `send` ツールでメインに送ります。`status` には `progress`（途中経過）、`done`（終わった）、`question`（答えてほしい）のどれかを付けます
+
+## 開発用 channel の確認画面
+
+ピアの claude は、自作の channel サーバーを `--dangerously-load-development-channels` で読み込むので、起動のたびに確認画面が出ます。`start` は、ペインの表示を `tmux capture-pane` で見て、承認の選択肢が選ばれていれば Enter を送ります。
+
+- 60 秒たっても確認画面が見つからないときは、`start` は `approval: "awaiting_approval"` を返します。ペインで人が承認すれば、そのまま使えます
+- フォルダの信頼など、ほかの確認画面には自動では答えません
+
+## 後片付けと再開
+
+- `stop` を呼ぶか、ホスト側のセッションが終わる（MCP サーバーの stdin が閉じる）と、ピアの claude を止めてペインを閉じます
+- MCP サーバーが強制終了した場合は、次に `start` したときに、サンドボックス内に残った claude と socat を止めてから起動します
+- 同じ名前のピアを別の Claude Code のセッションが使っている間は、`start` はエラーになります
+- ピアの session_id とメールボックスは、`$XDG_STATE_HOME/sbx-claude-channel/<サンドボックス名>/<名前>/` に保存します（`XDG_STATE_HOME` が未設定か空なら `~/.local/state`）。`start` の `resume_last` で前の会話を続け、止まっている間にピアが送ったメッセージも受け取れます
+
+## 制約
+
+- Claude Code の channels は research preview です。仕様が変わると動かなくなるおそれがあります
+- 確認画面の自動承認は、Claude Code の表示に依存しています。表示が変わると承認できなくなります（そのときは人がペインで承認します）
+- ピアは、それを起動したホスト側のセッション専用です。複数のホスト側セッションで 1 つのピアを共有することはできません
+- 実行中のピアの作業を止める（割り込む）手段はありません。ペインで直接 Esc を押してください
+- 会話履歴とピア側のメールボックスはサンドボックスの中に残ります。サンドボックスを作り直すと、前の会話は続けられません
+
+## 開発
+
+このリポジトリにも `sbxenv.yaml`（サンドボックス名 `sbx-claude-channel`、`workspace/` だけをマウント）と `.mcp.json` があります。リポジトリのルートで `npm install` と `sbx env create .` を実行すれば、このディレクトリで Claude Code から使えます。
+
+```sh
+node_modules/.bin/tsc -p .   # 型チェック
+npm test                     # サンドボックスと API を使わないテスト（python3 と socat が要る）
+```
+
+設計と検証の記録は `notes/` にあります。
