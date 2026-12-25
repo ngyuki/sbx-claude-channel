@@ -6,7 +6,9 @@
   "description": "MCP server that exchanges messages with an interactive Claude Code inside a Docker Sandbox (sbx) through channels",
   "scripts": {
     "start": "node src/main.ts",
-    "test": "node tests/startup.ts && node tests/mailbox.ts"
+    "test": "node tests/startup.ts && node tests/mailbox.ts",
+    "skill:link": "d=\"$HOME/.claude/skills/sbx-claude-channel\"; if [ -e \"$d\" ] && [ ! -L \"$d\" ]; then echo \"$d exists and is not a symlink; remove it first\" >&2; exit 1; fi; mkdir -p \"$HOME/.claude/skills\" && ln -sfn \"$PWD/skills/sbx-claude-channel\" \"$d\" && ls -l \"$d\"",
+    "skill:copy": "d=\"$HOME/.claude/skills/sbx-claude-channel\"; if [ -L \"$d\" ]; then rm \"$d\"; fi; mkdir -p \"$d\" && cp -R \"$PWD/skills/sbx-claude-channel/.\" \"$d\" && ls -l \"$d\""
   },
   "engines": {
     "node": ">=22.18"

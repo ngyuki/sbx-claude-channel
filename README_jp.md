@@ -108,6 +108,20 @@ sbx env create
 | `SBX_CHANNEL_AUTO_APPROVE`     | `1`               | `0` のときだけ、開発用 channel の確認画面を自動で承認しません                                                       |
 | `SBX_CHANNEL_SPLIT_ARGS`       | `-d -v -b -l 40%` | ピアのペインを開く `tmux split-window` のオプション。未設定か空なら既定値（上にピア、下にメイン）を使います         |
 
+## スキル
+
+メインエージェントが MCP ツールを正しく使えるように、スキル（`skills/sbx-claude-channel/SKILL.md`）を用意しています。バックグラウンドのサブエージェントでの待ち方、ピアのメッセージの扱い、エラーのときの対応などを書いています。
+
+リポジトリのルートで、グローバルのスキルとしてインストールします。
+
+```sh
+npm run skill:copy   # skills/sbx-claude-channel を ~/.claude/skills/sbx-claude-channel にコピーする
+npm run skill:link   # または、シンボリックリンクを張る（スキルを編集しながら確かめるとき）
+```
+
+- `skill:copy` は、シンボリックリンクがあればそれを外してから、中のファイルを上書きでコピーします。リポジトリで消したファイルは、コピー先からは消えません
+- `skill:link` は、シンボリックリンク以外のものが既にあるときは、何もせずに止まります
+
 ## MCP ツール
 
 | MCP ツール | 説明                                                                                                                                                                             |

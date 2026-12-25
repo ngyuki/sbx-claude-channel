@@ -108,6 +108,20 @@ Settings are changed with environment variables.
 | `SBX_CHANNEL_AUTO_APPROVE`     | `1`               | Only when `0`, the development channel prompt is not approved automatically                                               |
 | `SBX_CHANNEL_SPLIT_ARGS`       | `-d -v -b -l 40%` | Options of `tmux split-window` that opens the peer pane. If unset or empty, the default (peer above, main below) is used  |
 
+## Skill
+
+A skill (`skills/sbx-claude-channel/SKILL.md`) tells the main agent how to use the MCP tools. It covers how to wait in a background subagent, how to handle the peer's messages, and what to do on errors.
+
+Install it as a global skill from the repository root:
+
+```sh
+npm run skill:copy   # copy skills/sbx-claude-channel to ~/.claude/skills/sbx-claude-channel
+npm run skill:link   # or make a symbolic link to it (convenient while editing the skill)
+```
+
+- `skill:copy` removes a symbolic link there first, then copies the files over. Files deleted in the repository are not deleted from the copy
+- `skill:link` stops without changing anything if something other than a symbolic link is already there
+
 ## MCP tools
 
 | MCP tool  | Description                                                                                                                                                                                     |
