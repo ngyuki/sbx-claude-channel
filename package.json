@@ -3,7 +3,29 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "MCP server that exchanges messages with an interactive Claude Code inside a Docker Sandbox (sbx) through channels",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "claude",
+    "claude-code",
+    "docker-sandbox",
+    "sbx"
+  ],
+  "homepage": "https://github.com/ngyuki/sbx-claude-channel",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ngyuki/sbx-claude-channel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ngyuki/sbx-claude-channel/issues"
+  },
+  "author": {
+    "name": "Toshiyuki Goto",
+    "email": "ngyuki.jp@gmail.com",
+    "url": "https://github.com/ngyuki/"
+  },
   "scripts": {
     "start": "node src/main.ts",
     "test": "node tests/startup.ts && node tests/mailbox.ts",
