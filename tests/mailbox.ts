@@ -112,9 +112,19 @@ const r6 = await host.wait(1000, "final", ac.signal);
 const r7 = await host.wait(1000, "final");
 check("aborted wait does not consume messages", r6.messages.length === 0 && r7.messages[0]?.content === "while aborted");
 
+// 5b. end で終わらせた wait は、それまでに届いたものを返して既読にする
+await peerSend(peer, { content: "progress before end", status: "progress" });
+const endAc = new AbortController();
+setTimeout(() => endAc.abort(), 300);
+const t1 = Date.now();
+const r7b = await host.wait(5000, "final", undefined, endAc.signal);
+const r7c = await host.wait(0, "any");
+check("ended wait returns early with arrived messages", Date.now() - t1 < 2000 && !r7b.timed_out && r7b.messages.map((m) => m.content).join(",") === "progress before end", `${Date.now() - t1}ms`);
+check("ended wait consumes messages", r7c.messages.length === 0);
+
 // 6. history は新しい順で、既読かどうかも返す
 const h = readHistory(paths, 3);
-check("history is newest first with read flags", h.map((m) => m.content).join(",") === "while aborted,note,finished" && h.every((m) => m.read), JSON.stringify(h.map((m) => [m.content, m.read])));
+check("history is newest first with read flags", h.map((m) => m.content).join(",") === "progress before end,while aborted,note" && h.every((m) => m.read), JSON.stringify(h.map((m) => [m.content, m.read])));
 
 // 7. 不正な status は拒否される
 const bad = await peerSend(peer, { content: "x", status: "finished" });

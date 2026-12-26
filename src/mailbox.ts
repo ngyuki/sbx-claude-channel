@@ -332,13 +332,14 @@ export class Mailbox {
 
     // 前に返したもの以降の新しいメッセージを待つ
     // until が "final" なら done か question が届くまで、"any" なら何か届くまで待つ。待ち時間を過ぎたら、それまでに届いたものを返す
-    async wait(timeoutMs: number, until: "final" | "any", signal?: AbortSignal): Promise<WaitResult> {
+    // signal はキャンセル（何も既読にせずに返る）、end は待つのを終わらせる（それまでに届いたものを返して既読にする）
+    async wait(timeoutMs: number, until: "final" | "any", signal?: AbortSignal, end?: AbortSignal): Promise<WaitResult> {
         const t0 = Date.now();
         const ready = (list: { rec: InRecord }[]) =>
             until === "any" ? list.length > 0 : list.some(({ rec }) => FINAL_STATUSES.includes(rec.status));
         let list = this.unread();
         let timedOut = false;
-        while (!ready(list) && !signal?.aborted && !this.stopped) {
+        while (!ready(list) && !signal?.aborted && !end?.aborted && !this.stopped) {
             const remaining = timeoutMs - (Date.now() - t0);
             if (remaining <= 0) {
                 timedOut = true;
@@ -349,11 +350,13 @@ export class Mailbox {
                     clearTimeout(timer);
                     this.inboxWaiters.delete(done);
                     signal?.removeEventListener("abort", done);
+                    end?.removeEventListener("abort", done);
                     resolve();
                 };
                 const timer = setTimeout(done, remaining);
                 this.inboxWaiters.add(done);
                 signal?.addEventListener("abort", done);
+                end?.addEventListener("abort", done);
             });
             list = this.unread();
         }
@@ -361,7 +364,7 @@ export class Mailbox {
         if (signal?.aborted) list = [];
         if (list.length) writeFileSync(this.paths.cursor, list[list.length - 1].file + "\n", { mode: 0o600 });
         const messages = list.map(({ rec }) => rec);
-        this.log("wait returned", { count: messages.length, waited_ms: Date.now() - t0, aborted: Boolean(signal?.aborted) });
+        this.log("wait returned", { count: messages.length, waited_ms: Date.now() - t0, aborted: Boolean(signal?.aborted), ended: Boolean(end?.aborted) });
         return { messages, final: messages.some((m) => FINAL_STATUSES.includes(m.status)), timed_out: timedOut, waited_ms: Date.now() - t0 };
     }
 

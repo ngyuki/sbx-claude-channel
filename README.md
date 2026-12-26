@@ -128,14 +128,14 @@ gh skill install ngyuki/sbx-claude-channel --all --scope user --agent claude-cod
 
 ## MCP tools
 
-| MCP tool  | Description                                                                                                                                                                                     |
-|-----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `start`   | Starts the peer. `cwd` sets the working directory and `model` the model; `resume_last` or `resume_session_id` continues a previous conversation                                                 |
-| `send`    | Sends a message to the peer. Returns `delivered` when it arrived, or `queued` when the peer is not connected yet; it is delivered when the peer connects                                        |
-| `wait`    | Waits up to `wait_seconds` for new messages from the peer. By default (`until: "final"`), it waits until the peer sends `done` or `question`, and returns the `progress` messages before it too |
-| `history` | Returns the messages received from the peer, newest first. Use it when a `wait` result was lost                                                                                                 |
-| `status`  | Returns the state of the peer (pane, approval, connection, unacknowledged and unread messages)                                                                                                  |
-| `stop`    | Stops the peer's claude and closes its pane                                                                                                                                                     |
+| MCP tool  | Description                                                                                                                                                                                                                                                    |
+|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `start`   | Starts the peer. `cwd` sets the working directory and `model` the model; `resume_last` or `resume_session_id` continues a previous conversation                                                                                                                |
+| `send`    | Sends a message to the peer. Returns `delivered` when it arrived, or `queued` when the peer is not connected yet; it is delivered when the peer connects                                                                                                       |
+| `wait`    | Waits up to `wait_seconds` for new messages from the peer. By default (`until: "final"`), it waits until the peer sends `done` or `question`, and returns the `progress` messages before it too. If the peer pane closes, it returns with `ended: "peer_gone"` |
+| `history` | Returns the messages received from the peer, newest first. Use it when a `wait` result was lost                                                                                                                                                                |
+| `status`  | Returns the state of the peer (pane, approval, connection, unacknowledged and unread messages)                                                                                                                                                                 |
+| `stop`    | Stops the peer's claude and closes its pane                                                                                                                                                                                                                    |
 
 - `wait` waits for a long time. Leave it to a built-in subagent (the Agent tool) in the background so that the main agent can do other work meanwhile
 - The peer sends messages to the main agent with the `send` tool of the channel server, with a `status` of `progress` (interim report), `done` (finished), or `question` (needs an answer)

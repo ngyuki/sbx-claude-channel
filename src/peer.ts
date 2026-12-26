@@ -7,7 +7,7 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { Mailbox } from "./mailbox.ts";
+import { Mailbox, type WaitResult } from "./mailbox.ts";
 import { isProcessAlive, peerPaths, shellQuote, type PeerPaths } from "./paths.ts";
 
 // サンドボックス内の場所
@@ -17,6 +17,8 @@ const SANDBOX_RUN_DIR = "/tmp/sbx-claude-channel-run"; // エージェントの�
 const SERVER_NAME = "sbx-claude-channel";
 // 開発用 channel の確認画面で、承認の選択肢が選ばれている状態
 const APPROVE_PROMPT = /❯\s*1\.\s*I am using this for local development/;
+// wait の間に、ピアのペインが閉じていないかを確かめる間隔
+const PANE_POLL_MS = 2000;
 
 export interface PeerOptions {
     name: string;
@@ -39,6 +41,8 @@ export interface SavedState {
 }
 
 export type Approval = "approved" | "awaiting_approval" | "not_needed";
+// wait が、メッセージが届く前に終わった理由
+export type WaitEnd = "peer_gone";
 
 function run(cmd: string, args: string[], opts: { input?: string; timeoutMs?: number } = {}): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -263,6 +267,29 @@ export class Peer {
             return out.trim() === `${this.pane} 0`;
         } catch {
             return false;
+        }
+    }
+
+    // ピアからのメッセージを待つ（mailbox.wait）。ピアのペインが閉じたら、それまでに届いたものを返して終わる
+    // 閉じたことは PANE_POLL_MS ごとに確かめる。待ち始める前に閉じていれば、待たずに返す
+    async wait(timeoutMs: number, until: "final" | "any", signal?: AbortSignal): Promise<WaitResult & { ended?: WaitEnd }> {
+        const end = new AbortController();
+        let ended: WaitEnd | undefined;
+        const finish = (reason: WaitEnd) => {
+            ended ??= reason;
+            end.abort();
+        };
+        if (!(await this.paneAlive())) finish("peer_gone");
+        const timer = setInterval(() => {
+            void this.paneAlive().then((alive) => {
+                if (!alive) finish("peer_gone");
+            });
+        }, PANE_POLL_MS);
+        try {
+            const r = await this.mailbox.wait(timeoutMs, until, signal, end.signal);
+            return ended && !r.final ? { ...r, timed_out: false, ended } : r;
+        } finally {
+            clearInterval(timer);
         }
     }
 
