@@ -73,7 +73,12 @@ function view(m: InRecord & { read?: boolean }) {
 
 const nameSchema = z.string().regex(NAME_PATTERN).default("main").describe("Peer name. Use different names to run several peers in parallel.");
 
-const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+// バンドルした 1 ファイルでは、scripts/bundle.ts が esbuild の define で埋め込んだバージョンを使う
+// src/ から実行するときは、1 つ上にある package.json から読む
+declare const SBX_CHANNEL_VERSION: string | undefined;
+const version = typeof SBX_CHANNEL_VERSION === "string"
+    ? SBX_CHANNEL_VERSION
+    : (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const server = new McpServer(
     { name: "sbx-claude-channel", version },
     {

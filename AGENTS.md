@@ -4,7 +4,7 @@
 
 ## プロジェクト
 
-sbx（Docker Sandboxes）内で対話モードで動く Claude Code（ピア）と、ホスト側の Claude Code（メイン）が、channels でメッセージをやり取りするための stdio MCP サーバー。TypeScript で実装し、Node の型ストリップで `src/*.ts`（入口は `src/main.ts`）を直接実行する。サンドボックス内の channel サーバーは、依存なしの Python（`peer/channel.py`）で書いている（サンドボックスに node が無いため）。
+sbx（Docker Sandboxes）内で対話モードで動く Claude Code（ピア）と、ホスト側の Claude Code（メイン）が、channels でメッセージをやり取りするための stdio MCP サーバー。TypeScript で実装し、開発中は Node の型ストリップで `src/*.ts`（入口は `src/main.ts`）を直接実行し、配布用には `npm run bundle` で依存ごと 1 ファイルにまとめる。サンドボックス内の channel サーバーは、依存なしの Python（`peer/channel.py`）で書いている（サンドボックスに node が無いため）。バンドルでは、`peer/channel.py` の中身を文字列として埋め込む。
 
 ## 最初に読むもの
 
@@ -30,6 +30,7 @@ sbx（Docker Sandboxes）内で対話モードで動く Claude Code（ピア）�
 ## 変更したとき
 
 - 型チェック：`node_modules/.bin/tsc -p .`
+- 1 ファイルのバンドル：`npm run bundle`（`dist/sbx-claude-channel.js`。依存や `peer/channel.py` を変えたら、これで動くかも確かめる）
 - テスト：`npm test`（サンドボックスと API を使わない）
     - `node tests/startup.ts`：MCP サーバーの起動、ツールの一覧、`status`、sbx が失敗したときの `start`
     - `node tests/mailbox.ts`：ローカルの socat で `src/mailbox.ts` と `peer/channel.py` をつなぎ、送受信と再送を確かめる（python3 と socat が要る）

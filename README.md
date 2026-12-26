@@ -167,4 +167,8 @@ node_modules/.bin/tsc -p .   # type check
 npm test                     # tests without a sandbox or the API (needs python3 and socat)
 ```
 
+During development, `src/*.ts` runs directly with Node's type stripping (`.mcp.json` also points to the entry point `src/main.ts`).
+
+`npm run bundle` builds a single file (`dist/sbx-claude-channel.js`) that includes the dependencies. `peer/channel.py`, which is placed in the sandbox, is also embedded in this file. With Node installed, this file runs on its own.
+
 Design and verification notes are in `notes/`.

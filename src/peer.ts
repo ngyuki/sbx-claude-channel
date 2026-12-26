@@ -66,8 +66,12 @@ function readOwner(path: string): number | null {
     }
 }
 
-// channel.py の中身。src/ から動かすときはリポジトリの peer/ から読む
+// channel.py の中身
+// バンドルした 1 ファイルでは、scripts/bundle.ts が esbuild の define で埋め込んだ文字列を使う
+// src/ から動かすときは、リポジトリの peer/ から読む
+declare const SBX_CHANNEL_PEER_SCRIPT: string | undefined;
 function channelScript(): string {
+    if (typeof SBX_CHANNEL_PEER_SCRIPT === "string") return SBX_CHANNEL_PEER_SCRIPT;
     return readFileSync(new URL("../peer/channel.py", import.meta.url), "utf8");
 }
 

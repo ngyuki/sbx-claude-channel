@@ -47,6 +47,8 @@ Host
 - `src/sandbox-name.ts`、`src/paths.ts`：sbx-claude-relay のものを元にする
 - `peer/channel.py`：サンドボックス内の channel サーバー。依存なしの Python（サンドボックスに node が無いため）
 - `skills/sbx-claude-channel/SKILL.md`：メインエージェント向けのスキル
+- `scripts/bundle.ts`：esbuild で 1 ファイルにまとめる。バージョンと `channel.py` を埋め込む
+- `scripts/third-party-licenses.ts`：バンドルに入った依存パッケージのライセンス文を `dist/THIRD_PARTY_LICENSES` にまとめる
 - `tests/startup.ts`：サンドボックスと API を使わずに、MCP サーバーの起動、ツールの一覧、`status` を確かめる
 - `tests/mailbox.ts`：ホストのローカルの socat で `src/mailbox.ts` と `peer/channel.py` をつなぎ、送受信、再送、重複の除去、`wait`、`history` を確かめる
 
@@ -191,7 +193,15 @@ sbx-claude-relay と同じ（`SBX_CHANNEL_SANDBOX`、`sbxenv.yaml` の `name`、
 
 ## 入口と配布物
 
-sbx-claude-relay と同じく、`npm run bundle` で依存も含めて esbuild で 1 ファイルにまとめたものを配布物とする。`channel.py` もこのファイルに埋め込む。
+- 入口は `src/main.ts` の 1 つ。開発中は `src/*.ts` を Node の型ストリップで直接実行する
+- 配布物は、sbx-claude-relay と同じく、`npm run bundle` で依存も含めて esbuild で 1 ファイル（`dist/sbx-claude-channel.js`）にまとめたものだけにする。npm には公開しない
+- バンドルの横にはほかのファイルが無いので、次の 2 つを esbuild の `define` で埋め込む（`scripts/bundle.ts`）
+    - `SBX_CHANNEL_VERSION`：`package.json` の version
+    - `SBX_CHANNEL_PEER_SCRIPT`：`peer/channel.py` の中身（文字列）
+- src から動かすときは、どちらも定義されていないので、`package.json` と `peer/channel.py` をファイルとして読む
+- 正本は `peer/channel.py`。`tests/mailbox.ts` はこのファイルを直接動かし、バンドルはビルドのときに同じ中身を取り込む
+- Python のコード全体を CLI の `--define` に渡すには、シェルでのエスケープが難しい。そのため sbx-claude-relay のように `package.json` に esbuild のコマンドを書くのではなく、esbuild の JS API を使うスクリプトにする
+- 埋め込みには、esbuild の text ローダーで `.py` を import する方法もある。ただし、型ストリップで動かすときに Node が `.py` を import できないので採らない
 
 ## 不変条件
 
