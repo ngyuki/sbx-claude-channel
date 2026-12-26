@@ -118,15 +118,13 @@ Settings are changed with environment variables.
 
 A skill (`skills/sbx-claude-channel/SKILL.md`) tells the main agent how to use the MCP tools. It covers how to wait in a background subagent, how to handle the peer's messages, and what to do on errors.
 
-Install it as a global skill from the repository root:
+The skill can be installed with `npx skills` or `gh skill`.
 
 ```sh
-npm run skill:copy   # copy skills/sbx-claude-channel to ~/.claude/skills/sbx-claude-channel
-npm run skill:link   # or make a symbolic link to it (convenient while editing the skill)
+npx skills add ngyuki/sbx-claude-channel -g
+# or
+gh skill install ngyuki/sbx-claude-channel --all --scope user --agent claude-code
 ```
-
-- `skill:copy` removes a symbolic link there first, then copies the files over. Files deleted in the repository are not deleted from the copy
-- `skill:link` stops without changing anything if something other than a symbolic link is already there
 
 ## MCP tools
 
@@ -176,6 +174,16 @@ npm test                     # tests without a sandbox or the API (needs python3
 During development, `src/*.ts` runs directly with Node's type stripping (`.mcp.json` also points to the entry point `src/main.ts`).
 
 `npm run bundle` builds a single file (`dist/sbx-claude-channel.js`) that includes the dependencies. `peer/channel.py`, which is placed in the sandbox, is also embedded in this file. With Node installed, this file runs on its own.
+
+To try the repository's skill while editing it, install it as a global skill from the repository root:
+
+```sh
+npm run skill:copy   # copy skills/sbx-claude-channel to ~/.claude/skills/sbx-claude-channel
+npm run skill:link   # or make a symbolic link to it
+```
+
+- `skill:copy` removes a symbolic link there first, then copies the files over. Files deleted in the repository are not deleted from the copy
+- `skill:link` stops without changing anything if something other than a symbolic link is already there
 
 Design and verification notes are in `notes/`.
 

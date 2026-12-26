@@ -118,15 +118,13 @@ sbx env create
 
 メインエージェントが MCP ツールを正しく使えるように、スキル（`skills/sbx-claude-channel/SKILL.md`）を用意しています。バックグラウンドのサブエージェントでの待ち方、ピアのメッセージの扱い、エラーのときの対応などを書いています。
 
-リポジトリのルートで、グローバルのスキルとしてインストールします。
+スキルは `npx skills` または `gh skill` でインストールできます。
 
 ```sh
-npm run skill:copy   # skills/sbx-claude-channel を ~/.claude/skills/sbx-claude-channel にコピーする
-npm run skill:link   # または、シンボリックリンクを張る（スキルを編集しながら確かめるとき）
+npx skills add ngyuki/sbx-claude-channel -g
+# or
+gh skill install ngyuki/sbx-claude-channel --all --scope user --agent claude-code
 ```
-
-- `skill:copy` は、シンボリックリンクがあればそれを外してから、中のファイルを上書きでコピーします。リポジトリで消したファイルは、コピー先からは消えません
-- `skill:link` は、シンボリックリンク以外のものが既にあるときは、何もせずに止まります
 
 ## MCP ツール
 
@@ -176,6 +174,16 @@ npm test                     # サンドボックスと API を使わないテ�
 開発中は `src/*.ts` を Node の型ストリップで直接実行します（`.mcp.json` も入口の `src/main.ts` を指しています）。
 
 `npm run bundle` は、依存も含めて 1 ファイル（`dist/sbx-claude-channel.js`）にまとめます。サンドボックスに置く `peer/channel.py` も、このファイルに埋め込まれます。Node があれば、このファイルだけで動きます。
+
+リポジトリのスキルを編集しながら確かめるときは、リポジトリのルートで、グローバルのスキルとしてインストールします。
+
+```sh
+npm run skill:copy   # skills/sbx-claude-channel を ~/.claude/skills/sbx-claude-channel にコピーする
+npm run skill:link   # または、シンボリックリンクを張る
+```
+
+- `skill:copy` は、シンボリックリンクがあればそれを外してから、中のファイルを上書きでコピーします。リポジトリで消したファイルは、コピー先からは消えません
+- `skill:link` は、シンボリックリンク以外のものが既にあるときは、何もせずに止まります
 
 設計と検証の記録は `notes/` にあります。
 
