@@ -32,7 +32,7 @@ sbx（Docker Sandboxes）内で対話モードで動く Claude Code（ピア）�
 - 型チェック：`node_modules/.bin/tsc -p .`
 - 1 ファイルのバンドル：`npm run bundle`（`dist/sbx-claude-channel.js`。依存や `peer/channel.py` を変えたら、これで動くかも確かめる）
 - テスト：`npm test`（サンドボックスと API を使わない。GitHub Actions でも Node 22、24、26 で実行する）
-    - `node tests/startup.ts [SERVER_SCRIPT]`：MCP サーバーの起動、ツールの一覧、`status`、sbx が失敗したときの `start`、`channel.py` の送信。引数でバンドルを指定できる
+    - `node tests/startup.ts [SERVER_SCRIPT]`：MCP サーバーの起動、ツールの一覧、`status`、sbx が失敗したときの `start`、`cwd` がマウントの中かの確認、`channel.py` の送信。引数でバンドルを指定できる
     - `node tests/mailbox.ts`：ローカルの socat で `src/mailbox.ts` と `peer/channel.py` をつなぎ、送受信と再送を確かめる（python3 と socat が要る）
 - サンドボックスでの動作確認は、tmux でホスト側の claude をこのリポジトリの `.mcp.json` つきで起動して行う。ピアの claude が動くので API の利用料がかかる。実行前にユーザーの了承を得る
 - 実装が `notes/` の記述とずれたら、`notes/design.md`（必要なら `notes/requirements.md`）も更新する

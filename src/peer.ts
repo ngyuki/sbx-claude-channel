@@ -6,7 +6,7 @@
 // - sbx exec -i の先の socat をトンネルにして、メールボックス（mailbox.ts）とつなぐ
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { Mailbox, type WaitResult } from "./mailbox.ts";
 import { isProcessAlive, peerPaths, shellQuote, type PeerPaths } from "./paths.ts";
 
@@ -125,6 +125,7 @@ export class Peer {
         writeFileSync(paths.owner, `${process.pid}\n`, { mode: 0o600 });
         const peer = new Peer(opts, paths);
         try {
+            await Peer.checkCwd(opts);
             const cleanup = [await Peer.closeLeftoverPane(paths), await Peer.prepare(opts)].filter(Boolean).join("\n");
             peer.leftoverCleanup = cleanup || undefined;
             await Peer.install(opts.sandbox);
@@ -164,6 +165,35 @@ export class Peer {
         } catch {
             return "";
         }
+    }
+
+    // cwd が、サンドボックスにマウントされたディレクトリの中にあるかを、sbx ls のマウントの一覧で確かめる
+    // マウントの外でも、サンドボックスの中にディレクトリがあれば起動できてしまい、ピアは中身の無いディレクトリで動くため
+    // sbx ls が使えないときや、サンドボックスが一覧に無いときは確かめない（このあとの prepare がエラーを出す）
+    private static async checkCwd(opts: PeerOptions): Promise<void> {
+        if (!opts.cwd) return;
+        let mounts: string[][];
+        try {
+            const list = JSON.parse(await run("sbx", ["ls", "--format", "json"])) as { name?: string; mounts?: unknown }[];
+            const entry = list.find((s) => s.name === opts.sandbox);
+            if (!entry || !Array.isArray(entry.mounts)) return;
+            // 各要素は "ホストのパス:サンドボックスのパス[:ro]"
+            mounts = entry.mounts.filter((m): m is string => typeof m === "string").map((m) => m.split(":"));
+        } catch {
+            return;
+        }
+        const cwd = opts.cwd.replace(/\/+$/, "") || "/";
+        const inside = (dst: string) => cwd === dst || cwd.startsWith(dst.endsWith("/") ? dst : `${dst}/`);
+        if (mounts.some(([, dst]) => dst && inside(dst))) return;
+        const isDir = (p: string) => {
+            try {
+                return statSync(p).isDirectory();
+            } catch {
+                return false;
+            }
+        };
+        const dirs = mounts.filter(([src, dst]) => src === dst && isDir(src)).map(([src]) => src);
+        throw new Error(`cwd ${opts.cwd} is not inside a directory mounted in sandbox "${opts.sandbox}" (mounted: ${dirs.join(", ") || "none"})`);
     }
 
     // 前回の MCP サーバーが残したピアの claude と socat を止め、必要なコマンドがあるかを確かめる

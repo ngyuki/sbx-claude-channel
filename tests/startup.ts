@@ -2,7 +2,7 @@
 // usage: node tests/startup.ts [SERVER_SCRIPT]
 // SERVER_SCRIPT を省くと src/main.ts を使う。バンドルした 1 ファイルを確かめるときに渡す
 import { fileURLToPath } from "node:url";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -21,9 +21,14 @@ function check(label: string, ok: boolean, detail = ""): void {
 const text = (r: any) => String(r.content?.[0]?.text ?? "");
 
 // 本物の sbx を呼ばないよう、偽の sbx を PATH の先頭に置く。作業ファイルも一時ディレクトリに置く
-// 偽の sbx は、sbx-ok が無ければ失敗する。あれば成功し、root で呼ばれたとき（channel.py の配置）は stdin を installed.py に保存する
+// 偽の sbx は、ls --format json ではマウントの一覧（ws とファイル 1 つ）を返す。それ以外は、sbx-ok が無ければ失敗する
+// sbx-ok があれば成功し、root で呼ばれたとき（channel.py の配置）は stdin を installed.py に保存する
+const ws = join(tmp, "ws");
+mkdirSync(ws);
+writeFileSync(join(tmp, "ls.json"), JSON.stringify([{ name: sandbox, mounts: [`${ws}:${ws}`, `${join(tmp, "f")}:/home/agent/f:ro`] }]));
 writeFileSync(join(tmp, "sbx"), [
     "#!/bin/sh",
+    `if [ "$1" = ls ]; then cat '${tmp}/ls.json'; exit 0; fi`,
     `[ -f '${tmp}/sbx-ok' ] || { echo 'fake sbx: sandbox not found' >&2; exit 125; }`,
     `for a in "$@"; do if [ "$a" = root ]; then cat > '${tmp}/installed.py'; exit 0; fi; done`,
     "exit 0",
@@ -62,6 +67,12 @@ const start: any = await client.callTool({ name: "start", arguments: { name: "st
 check("start reports the sbx failure", start.isError === true && text(start).includes("failed to prepare sandbox") && text(start).includes("fake sbx"), text(start));
 const after = JSON.parse(text(await client.callTool({ name: "status", arguments: {} })));
 check("failed start leaves no peer", after.peers.length === 0);
+
+// 3b. cwd がマウントの外ならエラーにする。中なら、この確認を通って sbx の準備まで進む
+const outside: any = await client.callTool({ name: "start", arguments: { name: "startup-test", cwd: tmp } });
+check("start rejects cwd outside the mounts", outside.isError === true && text(outside).includes("is not inside a directory mounted") && text(outside).includes(`(mounted: ${ws})`), text(outside));
+const inside: any = await client.callTool({ name: "start", arguments: { name: "startup-test", cwd: join(ws, "sub") } });
+check("start accepts cwd inside the mounts", inside.isError === true && text(inside).includes("failed to prepare sandbox"), text(inside));
 
 // 4. sbx が成功すると、start は channel.py をサンドボックスに送ってから、tmux の外なのでペインを開けずに止まる
 //    送られた中身が peer/channel.py と同じことを確かめる（バンドルでは埋め込んだ文字列が送られる）

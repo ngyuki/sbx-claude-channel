@@ -72,18 +72,19 @@ description: sbx（Docker Sandboxes）の中で対話モードで動く Claude C
 
 ## エラーのとき
 
-| エラー・状態                                                            | 対応                                                                                                                                                               |
-|-------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `is not started`                                                        | `start` する。前の会話を続けるなら `resume_last: true`                                                                                                             |
-| `is already started`                                                    | そのまま `send` する。起動し直すなら、先に `stop` する                                                                                                             |
-| `is in use by another sbx-claude-channel server`                        | 別の Claude Code のセッションが同じ名前で使っている。別の `name` で `start` する                                                                                   |
-| `not running inside tmux`                                               | ピアは tmux のペインで動く。tmux の中で Claude Code を起動し直すよう、ユーザーに伝える                                                                             |
-| `cannot use cwd`                                                        | `cwd` のディレクトリがサンドボックスの中に無い。ワークスペースの中のパスを渡しているか確かめる                                                                     |
-| `failed to prepare sandbox`                                             | サンドボックスが無い、名前が違う、必要なコマンドが無い、などで準備できなかった。`status` の `sandbox` と `sandbox_source` を添えて、エラーの内容をユーザーに伝える |
-| `the peer pane closed before it connected`                              | ピアの claude が起動できなかった。ペインのエラーを見るか、ログインしているかを確かめるよう、ユーザーに伝える                                                       |
-| `approval` が `awaiting_approval`                                       | ピアのペインで確認画面を承認するよう、ユーザーに頼む。承認されると `status` の `connected` が `true` になる                                                        |
-| `send` が `queued`                                                      | ピアがまだつながっていない。つながれば届くので、送り直さない                                                                                                       |
-| `status` の `pane_alive` が `false`、`wait` の `ended` が `"peer_gone"` | ピアのペインが閉じた。`stop` してから、`start` の `resume_last: true` で起動し直す                                                                                 |
+| エラー・状態                                                            | 対応                                                                                                                                                                  |
+|-------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `is not started`                                                        | `start` する。前の会話を続けるなら `resume_last: true`                                                                                                                |
+| `is already started`                                                    | そのまま `send` する。起動し直すなら、先に `stop` する                                                                                                                |
+| `is in use by another sbx-claude-channel server`                        | 別の Claude Code のセッションが同じ名前で使っている。別の `name` で `start` する                                                                                      |
+| `not running inside tmux`                                               | ピアは tmux のペインで動く。tmux の中で Claude Code を起動し直すよう、ユーザーに伝える                                                                                |
+| `cannot use cwd`                                                        | `cwd` のディレクトリがサンドボックスの中に無い。ワークスペースの中のパスを渡しているか確かめる                                                                        |
+| `is not inside a directory mounted`                                     | `cwd` がサンドボックスにマウントされたディレクトリの外にある。エラーに出る `mounted` の中のパスを渡す。必要なディレクトリがマウントされていなければ、ユーザーに伝える |
+| `failed to prepare sandbox`                                             | サンドボックスが無い、名前が違う、必要なコマンドが無い、などで準備できなかった。`status` の `sandbox` と `sandbox_source` を添えて、エラーの内容をユーザーに伝える    |
+| `the peer pane closed before it connected`                              | ピアの claude が起動できなかった。ペインのエラーを見るか、ログインしているかを確かめるよう、ユーザーに伝える                                                          |
+| `approval` が `awaiting_approval`                                       | ピアのペインで確認画面を承認するよう、ユーザーに頼む。承認されると `status` の `connected` が `true` になる                                                           |
+| `send` が `queued`                                                      | ピアがまだつながっていない。つながれば届くので、送り直さない                                                                                                          |
+| `status` の `pane_alive` が `false`、`wait` の `ended` が `"peer_gone"` | ピアのペインが閉じた。`stop` してから、`start` の `resume_last: true` で起動し直す                                                                                    |
 
 ## ホストで実行しないこと
 

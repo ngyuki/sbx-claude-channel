@@ -165,6 +165,9 @@ Host
 - `start`（`name`、`cwd`、`model`、`resume_last`、`resume_session_id`）
     - ピアを起動する。tmux のペインを開き、自動承認し、トンネルをつなぐ
     - `resume_last` か `resume_session_id` を付けると、前の会話を続ける
+    - `cwd` は、`sbx ls --format json` の `mounts` のサンドボックス側のパスと同じか、その下でなければエラーにする。マウントの外でもサンドボックスの中にディレクトリがあれば起動でき、ピアが中身の無いディレクトリで動いてしまうため（13 章）
+        - `sbx ls` が失敗したときや、サンドボックスが一覧に無いときは確かめない。このあとの準備で sbx のエラーになる
+        - 作業ディレクトリを `mounts` から自動で決めることはしない。メインの今の作業ディレクトリは、メインにしかわからないため
 - `send`（`name`、`content`、`in_reply_to`）：ピアにメッセージを送る。`ack` を少し待って `delivered` か `queued` を返す
 - `wait`（`name`、`wait_seconds`、`until`）：ピアからのメッセージを最大 `wait_seconds` 秒待つ
     - 前に返したもの以降の新しいメッセージだけを返す
