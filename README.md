@@ -56,13 +56,19 @@ Keeping the sbx isolation comes first.
 
 ## Installation
 
-There is no release yet. Clone the repository and install the dependencies.
+Node.js 22.18 or later is required. With [mise](https://mise.jdx.dev/), you can install it from the GitHub release.
 
 ```sh
-git clone https://github.com/ngyuki/sbx-claude-channel.git
-cd sbx-claude-channel
-npm install
+mise use -g github:ngyuki/sbx-claude-channel
 ```
+
+To install it manually, download `sbx-claude-channel-<tag>.tar.gz` from the [releases page](https://github.com/ngyuki/sbx-claude-channel/releases), extract it, and put the `sbx-claude-channel` inside it in a directory on your `PATH`.
+
+```sh
+tar -xzf sbx-claude-channel-v0.0.1.tar.gz -C ~/.local/bin sbx-claude-channel
+```
+
+Either way installs the `sbx-claude-channel` command, a single JavaScript file that runs with the `node` on `PATH`. The channel server (Python) that is placed in the sandbox is also embedded in this file. The file bundles the dependencies too. The bundled third-party code is subject to its own licenses, which are included in `THIRD_PARTY_LICENSES` in the archive.
 
 ## Creating a sandbox
 
@@ -74,7 +80,7 @@ sbx env create
 
 - Set `agent: claude`. The peer is started with the `claude` command inside the sandbox
 - Log in to claude inside the sandbox the first time
-- The peer can modify the mounted directories. If they contain things that run on the host (sbx-claude-channel itself, `.mcp.json`, `.claude/`, git hooks, npm scripts, and so on), mount them again read-only with `readOnly: true` in `additionalWorkspaces`, or check the changes before using them on the host. Always keep sbx-claude-channel itself outside the mounted directories
+- The peer can modify the mounted directories. If they contain things that run on the host (sbx-claude-channel itself, `.mcp.json`, `.claude/`, git hooks, npm scripts, and so on), mount them again read-only with `readOnly: true` in `additionalWorkspaces`, or check the changes before using them on the host. Always keep sbx-claude-channel itself outside the mounted directories. If you install it with mise, it is placed in mise's install directory
 
 ## Registration
 
@@ -85,8 +91,7 @@ Register the MCP server in the `.mcp.json` of the repository where you want to u
   "mcpServers": {
     "sbx-claude-channel": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/path/to/sbx-claude-channel/src/main.ts"],
+      "command": "sbx-claude-channel",
       "env": {
         "SBX_CHANNEL_SANDBOX": "example-project"
       }
@@ -95,6 +100,7 @@ Register the MCP server in the `.mcp.json` of the repository where you want to u
 }
 ```
 
+- Claude Code must be able to find the `sbx-claude-channel` command on `PATH`. If you installed it with mise, start Claude Code from a shell where mise is activated, or add mise's shims directory to `PATH`
 - The example sets the sandbox name with `SBX_CHANNEL_SANDBOX`. If `SBX_CHANNEL_SANDBOX` is unset or empty, the `name` in `sbxenv.yaml` in the directory where Claude Code was started (or `CLAUDE_PROJECT_DIR` if it is not empty) is used. If there is no `name` or no `sbxenv.yaml`, the name is `<agent>-<directory name>`, the same rule as `sbx env create`
     - If you changed the name with `sbx env create --name`, or `name` uses an expression (`${{ ... }}`), set `SBX_CHANNEL_SANDBOX`
     - The resolved name is shown in `sandbox` and `sandbox_source` of the `status` MCP tool
@@ -172,3 +178,22 @@ During development, `src/*.ts` runs directly with Node's type stripping (`.mcp.j
 `npm run bundle` builds a single file (`dist/sbx-claude-channel.js`) that includes the dependencies. `peer/channel.py`, which is placed in the sandbox, is also embedded in this file. With Node installed, this file runs on its own.
 
 Design and verification notes are in `notes/`.
+
+### Tests
+
+Neither test uses a sandbox or the API. GitHub Actions also runs them on every push to a branch.
+
+- `tests/startup.ts`: checks that the MCP server starts and responds. With a fake `sbx`, it also checks that `start` sends the channel server to the sandbox
+- `tests/mailbox.ts`: connects the host side and the channel server through a local socat, and checks sending, receiving, and resending. It needs python3 and socat
+
+```sh
+node tests/startup.ts                              # src/main.ts
+node tests/startup.ts dist/sbx-claude-channel.js   # the bundled file
+node tests/mailbox.ts
+```
+
+To check with a running peer claude, start Claude Code inside tmux with this repository's `.mcp.json` and try it by hand. It incurs API usage costs.
+
+### Release
+
+Bump `version` in `package.json`, commit it, and push a tag for the same version (for example `v0.0.2`). GitHub Actions then attaches `sbx-claude-channel-<tag>.tar.gz` to the release. The archive contains the bundled file as the `sbx-claude-channel` command, `LICENSE`, and `THIRD_PARTY_LICENSES`. It fails if the tag and `version` differ.

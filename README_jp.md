@@ -56,13 +56,19 @@ sbx による隔離を保つことを優先しています。
 
 ## インストール
 
-まだリリースはありません。リポジトリを clone して、依存をインストールします。
+Node.js 22.18 以降が必要です。[mise](https://mise.jdx.dev/) を使うと、GitHub のリリースからインストールできます。
 
 ```sh
-git clone https://github.com/ngyuki/sbx-claude-channel.git
-cd sbx-claude-channel
-npm install
+mise use -g github:ngyuki/sbx-claude-channel
 ```
+
+手動でインストールするときは、[リリースのページ](https://github.com/ngyuki/sbx-claude-channel/releases)から `sbx-claude-channel-<タグ>.tar.gz` をダウンロードして展開し、中の `sbx-claude-channel` を `PATH` の通ったディレクトリに置きます。
+
+```sh
+tar -xzf sbx-claude-channel-v0.0.1.tar.gz -C ~/.local/bin sbx-claude-channel
+```
+
+どちらの方法でも `sbx-claude-channel` コマンドが入ります。1 ファイルの JavaScript で、`PATH` にある `node` で動きます。サンドボックスに置く channel サーバー（Python）も、このファイルに埋め込まれています。このファイルには依存パッケージも入っています。依存のコードにはそれぞれのライセンスが適用され、そのライセンス文はアーカイブの `THIRD_PARTY_LICENSES` に入っています。
 
 ## サンドボックスの作成
 
@@ -74,7 +80,7 @@ sbx env create
 
 - `agent: claude` を指定します。ピアは、サンドボックスの中の `claude` コマンドで起動します
 - サンドボックス内の claude には、初回にログインしておきます
-- マウントしたディレクトリは、ピアが書き換えられます。ホストで実行されるもの（sbx-claude-channel 本体、`.mcp.json`、`.claude/`、git の hooks、npm scripts など）がマウント先にあるときは、`additionalWorkspaces` に `readOnly: true` で重ねてマウントするか、ホストで使う前に変更を確認します。sbx-claude-channel 本体は、必ずマウント先の外に置きます
+- マウントしたディレクトリは、ピアが書き換えられます。ホストで実行されるもの（sbx-claude-channel 本体、`.mcp.json`、`.claude/`、git の hooks、npm scripts など）がマウント先にあるときは、`additionalWorkspaces` に `readOnly: true` で重ねてマウントするか、ホストで使う前に変更を確認します。sbx-claude-channel 本体は、必ずマウント先の外に置きます。mise で入れれば、mise のインストール先に置かれます
 
 ## 登録
 
@@ -85,8 +91,7 @@ sbx env create
   "mcpServers": {
     "sbx-claude-channel": {
       "type": "stdio",
-      "command": "node",
-      "args": ["/path/to/sbx-claude-channel/src/main.ts"],
+      "command": "sbx-claude-channel",
       "env": {
         "SBX_CHANNEL_SANDBOX": "example-project"
       }
@@ -95,6 +100,7 @@ sbx env create
 }
 ```
 
+- Claude Code が `PATH` から `sbx-claude-channel` コマンドを見つけられる必要があります。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動するか、mise の shims のディレクトリを `PATH` に入れます
 - 例では、対象のサンドボックス名を `SBX_CHANNEL_SANDBOX` で指定しています。`SBX_CHANNEL_SANDBOX` が未設定か空なら、Claude Code を起動したディレクトリ（環境変数 `CLAUDE_PROJECT_DIR` が空でなければそのディレクトリ）の `sbxenv.yaml` の `name` を使います。`name` や `sbxenv.yaml` が無いときは、`sbx env create` と同じ規則で `<agent>-<ディレクトリ名>` にします
     - `sbx env create --name` で名前を変えたときや、`name` に式（`${{ ... }}`）を使っているときは、`SBX_CHANNEL_SANDBOX` で指定します
     - 決まった名前は、`status` MCP ツールの `sandbox` と `sandbox_source` で確認できます
@@ -172,3 +178,22 @@ npm test                     # サンドボックスと API を使わないテ�
 `npm run bundle` は、依存も含めて 1 ファイル（`dist/sbx-claude-channel.js`）にまとめます。サンドボックスに置く `peer/channel.py` も、このファイルに埋め込まれます。Node があれば、このファイルだけで動きます。
 
 設計と検証の記録は `notes/` にあります。
+
+### テスト
+
+どちらも、サンドボックスと API を使いません。GitHub Actions でもブランチへのプッシュのたびに実行します。
+
+- `tests/startup.ts`：MCP サーバーが起動して応答するかを確認します。偽の `sbx` を使って、`start` が channel サーバーをサンドボックスに送るところまでも確かめます
+- `tests/mailbox.ts`：ローカルの socat でホスト側と channel サーバーをつなぎ、送受信と再送を確かめます。python3 と socat が要ります
+
+```sh
+node tests/startup.ts                              # src/main.ts
+node tests/startup.ts dist/sbx-claude-channel.js   # バンドルしたファイル
+node tests/mailbox.ts
+```
+
+ピアの claude を動かす確認は、tmux の中で Claude Code をこのリポジトリの `.mcp.json` つきで起動して、手で行います。API の利用料がかかります。
+
+### リリース
+
+`package.json` の `version` を上げてコミットし、同じバージョンのタグ（例：`v0.0.2`）をプッシュすると、GitHub Actions が `sbx-claude-channel-<タグ>.tar.gz` をリリースに添付します。アーカイブには、バンドルしたファイル（`sbx-claude-channel` コマンド）、`LICENSE`、`THIRD_PARTY_LICENSES` が入ります。タグと `version` が違うときは失敗します。

@@ -1,13 +1,14 @@
-// MCP サーバーが起動して応答するかを、サンドボックスと API を使わずに確かめる
-// usage: node tests/startup.ts
+// MCP サーバーが起動して応答するかを、サンドボックスと API を使わずに確かめる（CI でも動かす）
+// usage: node tests/startup.ts [SERVER_SCRIPT]
+// SERVER_SCRIPT を省くと src/main.ts を使う。バンドルした 1 ファイルを確かめるときに渡す
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-const serverPath = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+const serverPath = process.argv[2] ?? fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 // サンドボックス名の自動判定に頼らないよう、名前を決めておく
 const sandbox = "startup-test";
@@ -19,9 +20,21 @@ function check(label: string, ok: boolean, detail = ""): void {
 }
 const text = (r: any) => String(r.content?.[0]?.text ?? "");
 
-// 本物の sbx を呼ばないよう、失敗するだけの偽の sbx を PATH の先頭に置く。作業ファイルも一時ディレクトリに置く
-writeFileSync(join(tmp, "sbx"), "#!/bin/sh\necho 'fake sbx: sandbox not found' >&2\nexit 125\n", { mode: 0o755 });
-const env = { ...(process.env as Record<string, string>), SBX_CHANNEL_SANDBOX: sandbox, XDG_STATE_HOME: join(tmp, "state"), PATH: `${tmp}:${process.env.PATH}` };
+// 本物の sbx を呼ばないよう、偽の sbx を PATH の先頭に置く。作業ファイルも一時ディレクトリに置く
+// 偽の sbx は、sbx-ok が無ければ失敗する。あれば成功し、root で呼ばれたとき（channel.py の配置）は stdin を installed.py に保存する
+writeFileSync(join(tmp, "sbx"), [
+    "#!/bin/sh",
+    `[ -f '${tmp}/sbx-ok' ] || { echo 'fake sbx: sandbox not found' >&2; exit 125; }`,
+    `for a in "$@"; do if [ "$a" = root ]; then cat > '${tmp}/installed.py'; exit 0; fi; done`,
+    "exit 0",
+    "",
+].join("\n"), { mode: 0o755 });
+// tmux の外として動かし、start がペインを開く手前で止まるようにする
+const env: Record<string, string> = { ...(process.env as Record<string, string>), SBX_CHANNEL_SANDBOX: sandbox, XDG_STATE_HOME: join(tmp, "state"), PATH: `${tmp}:${process.env.PATH}` };
+delete env.TMUX;
+delete env.TMUX_PANE;
+
+console.log(`server: ${serverPath} (node ${process.version})`);
 
 const client = new Client({ name: "startup", version: "0.0.0" });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], env, stderr: "ignore" }));
@@ -47,6 +60,15 @@ const start: any = await client.callTool({ name: "start", arguments: { name: "st
 check("start reports the sbx failure", start.isError === true && text(start).includes("failed to prepare sandbox") && text(start).includes("fake sbx"), text(start));
 const after = JSON.parse(text(await client.callTool({ name: "status", arguments: {} })));
 check("failed start leaves no peer", after.peers.length === 0);
+
+// 4. sbx が成功すると、start は channel.py をサンドボックスに送ってから、tmux の外なのでペインを開けずに止まる
+//    送られた中身が peer/channel.py と同じことを確かめる（バンドルでは埋め込んだ文字列が送られる）
+writeFileSync(join(tmp, "sbx-ok"), "");
+const start2: any = await client.callTool({ name: "start", arguments: { name: "startup-test" } });
+check("start stops before opening a pane outside tmux", start2.isError === true && text(start2).includes("not running inside tmux"), text(start2));
+const expected = readFileSync(new URL("../peer/channel.py", import.meta.url), "utf8");
+const installed = existsSync(join(tmp, "installed.py")) ? readFileSync(join(tmp, "installed.py"), "utf8") : "";
+check("channel.py sent to the sandbox", installed === expected, `${installed.length} bytes`);
 
 await client.close();
 rmSync(tmp, { recursive: true, force: true });

@@ -49,8 +49,9 @@ Host
 - `skills/sbx-claude-channel/SKILL.md`：メインエージェント向けのスキル
 - `scripts/bundle.ts`：esbuild で 1 ファイルにまとめる。バージョンと `channel.py` を埋め込む
 - `scripts/third-party-licenses.ts`：バンドルに入った依存パッケージのライセンス文を `dist/THIRD_PARTY_LICENSES` にまとめる
-- `tests/startup.ts`：サンドボックスと API を使わずに、MCP サーバーの起動、ツールの一覧、`status` を確かめる
+- `tests/startup.ts`：サンドボックスと API を使わずに、MCP サーバーの起動、ツールの一覧、`status` を確かめる。偽の `sbx` で、`start` が `channel.py` をサンドボックスに送ることも確かめる（バンドルでは埋め込んだ中身）
 - `tests/mailbox.ts`：ホストのローカルの socat で `src/mailbox.ts` と `peer/channel.py` をつなぎ、送受信、再送、重複の除去、`wait`、`history` を確かめる
+- `.github/workflows/`：ブランチのプッシュで型チェック、バンドル、2 つのテストを行い、`v*` のタグでバンドルをリリースに添付する
 
 検証で使った `experiments/channel/host-relay.ts` と `workspace/.relay/sbx_peer.py` を、それぞれ MCP サーバーと channel サーバーの元にする。
 
@@ -202,6 +203,8 @@ sbx-claude-relay と同じ（`SBX_CHANNEL_SANDBOX`、`sbxenv.yaml` の `name`、
 - 正本は `peer/channel.py`。`tests/mailbox.ts` はこのファイルを直接動かし、バンドルはビルドのときに同じ中身を取り込む
 - Python のコード全体を CLI の `--define` に渡すには、シェルでのエスケープが難しい。そのため sbx-claude-relay のように `package.json` に esbuild のコマンドを書くのではなく、esbuild の JS API を使うスクリプトにする
 - 埋め込みには、esbuild の text ローダーで `.py` を import する方法もある。ただし、型ストリップで動かすときに Node が `.py` を import できないので採らない
+- バンドルには依存のコードが入るため、`npm run bundle` は esbuild の metafile からバンドルに入ったパッケージを割り出し、そのライセンス文を `dist/THIRD_PARTY_LICENSES` にまとめる
+- リリースのアーカイブ（`sbx-claude-channel-<タグ>.tar.gz`）の直下には、拡張子なしの `sbx-claude-channel`、`LICENSE`、`THIRD_PARTY_LICENSES` を置く。mise の github バックエンドで入れられる形にするため
 
 ## 不変条件
 

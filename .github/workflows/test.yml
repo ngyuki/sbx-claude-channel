@@ -1,0 +1,39 @@
+# サンドボックスと API を使わない範囲の確認（型チェック、バンドル、MCP サーバーの起動、トンネルの送受信）
+# ピアの claude を動かす確認は sbx と API が要るので、手元で行う
+name: test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24", "26"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      # tests/mailbox.ts は python3 と socat を使う。python3 はランナーに入っている
+      - run: sudo apt-get update
+      - run: sudo apt-get install -y socat
+      - run: npm ci
+      - run: node_modules/.bin/tsc -p .
+      - run: npm run bundle
+      - run: node tests/startup.ts src/main.ts
+      - run: node tests/mailbox.ts
+      # バンドルは、リリースと同じく拡張子なしの名前で、ほかのファイルが無いところでも動き、
+      # 埋め込んだ channel.py をサンドボックスに送れることを確かめる
+      - run: |
+          dir=$(mktemp -d)
+          cp dist/sbx-claude-channel.js "$dir/sbx-claude-channel"
+          node tests/startup.ts "$dir/sbx-claude-channel"
