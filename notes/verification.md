@@ -5,7 +5,7 @@ sbx 内の Claude Code へ channels で push 通知する仕組みについて�
 - 数値と挙動は、検証日と「環境」の節に書いたバージョンでのもの
 - 新しく実測したことは、章を追加して記録する
 
-検証日：2026-12-19、2026-12-21（7 章）、2026-12-24（11 章）
+検証日：2026-12-19、2026-12-21（7 章）、2026-12-24（11 章）、2026-12-26（12 章）
 
 ## まとめ
 
@@ -396,3 +396,28 @@ experiments/channel/start-panes.sh [--auto-approve] [ホスト側の claude に�
 - sbx の claude のテンプレートでは、エージェントのユーザー（`agent`）は `sudo` グループに入っていて、パスワードなしで sudo を使える
     - channel サーバーを root 所有で置いても、ピアが書き換えることは防げない
 - ピアのペインには、検証のときと同じく `server:sbx-claude-channel · no MCP server configured with that name` と表示されるが、動作に影響はない
+
+## 12. 1 ファイルにまとめた MCP サーバー
+
+検証日：2026-12-26
+
+`npm run bundle`（esbuild）で依存ごと 1 ファイルにまとめた `dist/sbx-claude-channel.js` を、拡張子なしの `sbx-claude-channel` として、ほかのファイルが無いディレクトリに写して動かした。サンドボックス内の Claude Code は 2.1.358、ホストは 2.1.352、sbx は v0.56.0。
+
+- 大きさは約 1.5 MB だった。バンドルに入った依存パッケージは 8 つ（`@modelcontextprotocol/sdk`、`zod` とその依存）
+- `peer/channel.py` は、esbuild の `define` で文字列として埋め込んだ。`channelScript()` の `typeof` の判定は定数になり、バンドルでは埋め込んだ文字列が使われた
+- 依存の CommonJS が `require` を使うことによる「Dynamic require of ... is not supported」のエラーは出なかった
+
+### 結果
+
+| 項目                                         | 結果                                                                                               |
+|----------------------------------------------|----------------------------------------------------------------------------------------------------|
+| `tests/startup.ts`（Node 26 と 24）          | 可。偽の `sbx` が受け取った `channel.py` は、`peer/channel.py` と同じだった                        |
+| release.yml と同じ手順のアーカイブ           | 可。直下に `sbx-claude-channel`（実行権限つき）、`LICENSE`、`THIRD_PARTY_LICENSES` が入った        |
+| 本物のサンドボックスで `start`               | 可。`approval: "approved"`、`connected: true` で返った                                             |
+| サンドボックスに置かれた `channel.py`        | `peer/channel.py` と同じ内容で、ディレクトリは root の 0755、ファイルは root の 0644 だった        |
+| `send` → ピアが `send(status=done)` → `wait` | 可。バックグラウンドのサブエージェントの `wait` で返事を受け取った                                 |
+| `stop` のあと `start(resume_last)`           | 可。同じ session_id で再開し、前の会話で伝えた合言葉を答えた                                       |
+| ホスト側の claude の終了                     | ウィンドウ、ペイン、ホストの MCP サーバー、サンドボックス内の claude と socat のどれも残らなかった |
+
+- ホスト側の claude は、tmux の新しいウィンドウで、バンドルを `command` に指定した MCP 設定を `--mcp-config` で読み込ませて起動した
+- Node 22 では試していない。GitHub Actions はリモートが無いため、まだ動かしていない
