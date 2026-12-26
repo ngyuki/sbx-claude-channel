@@ -128,14 +128,15 @@ gh skill install ngyuki/sbx-claude-channel --all --scope user --agent claude-cod
 
 ## MCP tools
 
-| MCP tool  | Description                                                                                                                                                                                                                                                    |
-|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `start`   | Starts the peer. `cwd` sets the working directory and `model` the model; `resume_last` or `resume_session_id` continues a previous conversation                                                                                                                |
-| `send`    | Sends a message to the peer. Returns `delivered` when it arrived, or `queued` when the peer is not connected yet; it is delivered when the peer connects                                                                                                       |
-| `wait`    | Waits up to `wait_seconds` for new messages from the peer. By default (`until: "final"`), it waits until the peer sends `done` or `question`, and returns the `progress` messages before it too. If the peer pane closes, it returns with `ended: "peer_gone"` |
-| `history` | Returns the messages received from the peer, newest first. Use it when a `wait` result was lost                                                                                                                                                                |
-| `status`  | Returns the state of the peer (pane, approval, connection, unacknowledged and unread messages)                                                                                                                                                                 |
-| `stop`    | Stops the peer's claude and closes its pane                                                                                                                                                                                                                    |
+| MCP tool    | Description                                                                                                                                                                                                                                                    |
+|-------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `start`     | Starts the peer. `cwd` sets the working directory and `model` the model; `resume_last` or `resume_session_id` continues a previous conversation                                                                                                                |
+| `send`      | Sends a message to the peer. Returns `delivered` when it arrived, or `queued` when the peer is not connected yet; it is delivered when the peer connects                                                                                                       |
+| `wait`      | Waits up to `wait_seconds` for new messages from the peer. By default (`until: "final"`), it waits until the peer sends `done` or `question`, and returns the `progress` messages before it too. If the peer pane closes, it returns with `ended: "peer_gone"` |
+| `interrupt` | Interrupts the peer's current turn by sending the Escape key to its pane. A running `wait` returns with `ended: "interrupted"`. Commands the peer runs in the background keep running                                                                          |
+| `history`   | Returns the messages received from the peer, newest first. Use it when a `wait` result was lost                                                                                                                                                                |
+| `status`    | Returns the state of the peer (pane, approval, connection, unacknowledged and unread messages)                                                                                                                                                                 |
+| `stop`      | Stops the peer's claude and closes its pane                                                                                                                                                                                                                    |
 
 - `wait` waits for a long time. Leave it to a built-in subagent (the Agent tool) in the background so that the main agent can do other work meanwhile
 - The peer sends messages to the main agent with the `send` tool of the channel server, with a `status` of `progress` (interim report), `done` (finished), or `question` (needs an answer)
@@ -159,7 +160,6 @@ The peer's claude loads a custom channel server with `--dangerously-load-develop
 - Claude Code channels are a research preview. Changes to them may break this server
 - Automatic approval depends on how Claude Code draws the prompt. If that changes, approve the prompt in the pane yourself
 - A peer belongs to the host session that started it. Several host sessions cannot share one peer
-- There is no way to interrupt the peer's work from the host. Press Esc in the peer pane
 - The conversation history and the peer's mailbox stay inside the sandbox. If you recreate the sandbox, the previous conversation cannot be continued
 
 ## Development

@@ -43,15 +43,17 @@ await client.connect(new StdioClientTransport({ command: process.execPath, args:
 const info = client.getServerVersion();
 check("server version", info?.name === "sbx-claude-channel" && info?.version === version, `${info?.name} ${info?.version}`);
 const tools = (await client.listTools()).tools.map((t) => t.name);
-check("tools listed", ["start", "send", "wait", "history", "status", "stop"].every((n) => tools.includes(n)), tools.join(","));
+check("tools listed", ["start", "send", "wait", "interrupt", "history", "status", "stop"].every((n) => tools.includes(n)), tools.join(","));
 const status = JSON.parse(text(await client.callTool({ name: "status", arguments: {} })));
 check("status", status.sandbox === sandbox && Array.isArray(status.peers), JSON.stringify(status));
 
-// 2. 起動していないピアへの send / wait はエラーになり、history は空で返る
+// 2. 起動していないピアへの send / wait / interrupt はエラーになり、history は空で返る
 const send: any = await client.callTool({ name: "send", arguments: { content: "hi" } });
 check("send before start fails", send.isError === true && text(send).includes("is not started"), text(send));
 const wait: any = await client.callTool({ name: "wait", arguments: { wait_seconds: 0 } });
 check("wait before start fails", wait.isError === true, text(wait));
+const interrupt: any = await client.callTool({ name: "interrupt", arguments: {} });
+check("interrupt before start fails", interrupt.isError === true && text(interrupt).includes("is not started"), text(interrupt));
 const history: any = await client.callTool({ name: "history", arguments: {} });
 check("history before start is empty", !history.isError && JSON.parse(text(history)).untrusted_peer_messages.length === 0, text(history));
 

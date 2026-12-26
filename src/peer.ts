@@ -42,7 +42,7 @@ export interface SavedState {
 
 export type Approval = "approved" | "awaiting_approval" | "not_needed";
 // wait が、メッセージが届く前に終わった理由
-export type WaitEnd = "peer_gone";
+export type WaitEnd = "peer_gone" | "interrupted";
 
 function run(cmd: string, args: string[], opts: { input?: string; timeoutMs?: number } = {}): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -90,6 +90,8 @@ export class Peer {
     approval: Approval = "awaiting_approval";
     leftoverCleanup: string | undefined;
     private closed = false;
+    // 実行中の wait を終わらせる関数（interrupt で使う）
+    private readonly waitEnders = new Set<(reason: WaitEnd) => void>();
 
     private constructor(opts: PeerOptions, paths: PeerPaths) {
         this.opts = opts;
@@ -270,7 +272,7 @@ export class Peer {
         }
     }
 
-    // ピアからのメッセージを待つ（mailbox.wait）。ピアのペインが閉じたら、それまでに届いたものを返して終わる
+    // ピアからのメッセージを待つ（mailbox.wait）。ピアのペインが閉じたときと interrupt したときは、それまでに届いたものを返して終わる
     // 閉じたことは PANE_POLL_MS ごとに確かめる。待ち始める前に閉じていれば、待たずに返す
     async wait(timeoutMs: number, until: "final" | "any", signal?: AbortSignal): Promise<WaitResult & { ended?: WaitEnd }> {
         const end = new AbortController();
@@ -279,6 +281,7 @@ export class Peer {
             ended ??= reason;
             end.abort();
         };
+        this.waitEnders.add(finish);
         if (!(await this.paneAlive())) finish("peer_gone");
         const timer = setInterval(() => {
             void this.paneAlive().then((alive) => {
@@ -290,7 +293,19 @@ export class Peer {
             return ended && !r.final ? { ...r, timed_out: false, ended } : r;
         } finally {
             clearInterval(timer);
+            this.waitEnders.delete(finish);
         }
+    }
+
+    // ピアの今のターンを止める。ペインに Escape のキーだけを送り、実行中の wait を interrupted で終わらせる
+    // 割り込まれたピアは done を送らずにターンを終えるので、待ち続けないようにする
+    async interrupt(): Promise<{ waits_ended: number }> {
+        if (!(await this.paneAlive())) throw new Error(`the peer pane is closed; call stop, then start with resume_last: true`);
+        await run("tmux", ["send-keys", "-t", this.pane!, "Escape"]);
+        const waits = [...this.waitEnders];
+        for (const finish of waits) finish("interrupted");
+        this.mailbox.log("interrupted", { waits_ended: waits.length });
+        return { waits_ended: waits.length };
     }
 
     async snapshot() {
