@@ -218,7 +218,7 @@ sbx-claude-relay と同じ（`SBX_CHANNEL_SANDBOX`、`sbxenv.yaml` の `name`、
 ## 入口と配布物
 
 - 入口は `src/main.ts` の 1 つ。開発中は `src/*.ts` を Node の型ストリップで直接実行する
-- 配布物は、sbx-claude-relay と同じく、`npm run bundle` で依存も含めて esbuild で 1 ファイル（`dist/sbx-claude-channel.js`）にまとめたものだけにする。npm には公開しない
+- 配布物は、sbx-claude-relay と同じく、`npm run bundle` で依存も含めて esbuild で 1 ファイル（`dist/sbx-claude-channel`）にまとめたものだけにする。npm には公開しない
 - バンドルの横にはほかのファイルが無いので、次の 2 つを esbuild の `define` で埋め込む（`scripts/bundle.ts`）
     - `SBX_CHANNEL_VERSION`：`package.json` の version
     - `SBX_CHANNEL_PEER_SCRIPT`：`peer/channel.py` の中身（文字列）

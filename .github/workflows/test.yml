@@ -35,5 +35,5 @@ jobs:
       # 埋め込んだ channel.py をサンドボックスに送れることを確かめる
       - run: |
           dir=$(mktemp -d)
-          cp dist/sbx-claude-channel.js "$dir/sbx-claude-channel"
+          cp dist/sbx-claude-channel "$dir/sbx-claude-channel"
           node tests/startup.ts "$dir/sbx-claude-channel"

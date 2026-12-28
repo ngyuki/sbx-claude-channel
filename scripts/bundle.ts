@@ -1,4 +1,4 @@
-// MCP サーバーを依存ごと 1 ファイル（dist/sbx-claude-channel.js）にまとめる（npm run bundle から呼ぶ）
+// MCP サーバーを依存ごと 1 ファイル（dist/sbx-claude-channel）にまとめる（npm run bundle から呼ぶ）
 // usage: node scripts/bundle.ts
 //
 // サンドボックスに置く peer/channel.py も、文字列としてバンドルに埋め込む（src/peer.ts の channelScript）
@@ -23,7 +23,7 @@ const result = await build({
         SBX_CHANNEL_VERSION: JSON.stringify(version),
         SBX_CHANNEL_PEER_SCRIPT: JSON.stringify(peerScript),
     },
-    outfile: "dist/sbx-claude-channel.js",
+    outfile: "dist/sbx-claude-channel",
     metafile: true,
     logLevel: "info",
 });

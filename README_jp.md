@@ -175,7 +175,7 @@ npm test                     # サンドボックスと API を使わないテ�
 
 開発中は `src/*.ts` を Node の型ストリップで直接実行します（`.mcp.json` も入口の `src/main.ts` を指しています）。
 
-`npm run bundle` は、依存も含めて 1 ファイル（`dist/sbx-claude-channel.js`）にまとめます。サンドボックスに置く `peer/channel.py` も、このファイルに埋め込まれます。Node があれば、このファイルだけで動きます。
+`npm run bundle` は、依存も含めて 1 ファイル（`dist/sbx-claude-channel`）にまとめます。サンドボックスに置く `peer/channel.py` も、このファイルに埋め込まれます。Node があれば、このファイルだけで動きます。
 
 リポジトリのスキルを編集しながら確かめるときは、リポジトリのルートで、グローバルのスキルとしてインストールします。
 
@@ -198,7 +198,7 @@ npm run skill:link   # または、シンボリックリンクを張る
 
 ```sh
 node tests/startup.ts                              # src/main.ts
-node tests/startup.ts dist/sbx-claude-channel.js   # バンドルしたファイル
+node tests/startup.ts dist/sbx-claude-channel      # バンドルしたファイル
 node tests/mailbox.ts
 ```
 

@@ -175,7 +175,7 @@ npm test                     # tests without a sandbox or the API (needs python3
 
 During development, `src/*.ts` runs directly with Node's type stripping (`.mcp.json` also points to the entry point `src/main.ts`).
 
-`npm run bundle` builds a single file (`dist/sbx-claude-channel.js`) that includes the dependencies. `peer/channel.py`, which is placed in the sandbox, is also embedded in this file. With Node installed, this file runs on its own.
+`npm run bundle` builds a single file (`dist/sbx-claude-channel`) that includes the dependencies. `peer/channel.py`, which is placed in the sandbox, is also embedded in this file. With Node installed, this file runs on its own.
 
 To try the repository's skill while editing it, install it as a global skill from the repository root:
 
@@ -198,7 +198,7 @@ Neither test uses a sandbox or the API. GitHub Actions also runs them on every p
 
 ```sh
 node tests/startup.ts                              # src/main.ts
-node tests/startup.ts dist/sbx-claude-channel.js   # the bundled file
+node tests/startup.ts dist/sbx-claude-channel      # the bundled file
 node tests/mailbox.ts
 ```
 

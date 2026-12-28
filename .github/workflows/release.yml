@@ -34,7 +34,7 @@ jobs:
       - name: Create the archive
         run: |
           mkdir -p release
-          cp dist/sbx-claude-channel.js release/sbx-claude-channel
+          cp dist/sbx-claude-channel release/sbx-claude-channel
           chmod +x release/sbx-claude-channel
           cp LICENSE dist/THIRD_PARTY_LICENSES release/
           tar -czf "sbx-claude-channel-$GITHUB_REF_NAME.tar.gz" -C release sbx-claude-channel LICENSE THIRD_PARTY_LICENSES
