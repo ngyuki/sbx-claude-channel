@@ -84,6 +84,23 @@ sbx env create
 - Log in to claude inside the sandbox the first time
 - The peer can modify the mounted directories. If they contain things that run on the host (sbx-claude-channel itself, `.mcp.json`, `.claude/`, git hooks, npm scripts, and so on), mount them again read-only with `readOnly: true` in `additionalWorkspaces`, or check the changes before using them on the host. Always keep sbx-claude-channel itself outside the mounted directories. If you install it with mise, it is placed in mise's install directory
 
+### Clone mode
+
+With the following `workspace` (or `sbx env create --clone`), the peer works on a private clone inside the sandbox instead of the files on the host.
+
+```yaml
+workspace:
+  path: ${{ env.projectDir }}
+  clone: true
+```
+
+- The clone is placed at the same path as on the host, so you can pass a host path as `cwd` of `start`
+- The clone contains only what was committed when the sandbox was created. Uncommitted changes and worktrees created on the host later are not in it
+- Changes made by the peer do not appear in the working tree on the host. Have it commit them, then run `git fetch sandbox-<sandbox name>` on the host to receive them. Review the changes before merging them
+- The host repository is mounted read-only at `/run/sandbox/source`. The peer can also read untracked files and files listed in `.gitignore` (such as `.env`)
+- Paths inside the clone cannot be listed under `additionalWorkspaces`
+- Using a `path` other than the repository root has not been tested
+
 ## Registration
 
 Register the MCP server in the `.mcp.json` of the repository where you want to use the peer.

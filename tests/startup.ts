@@ -74,6 +74,17 @@ check("start rejects cwd outside the mounts", outside.isError === true && text(o
 const inside: any = await client.callTool({ name: "start", arguments: { name: "startup-test", cwd: join(ws, "sub") } });
 check("start accepts cwd inside the mounts", inside.isError === true && text(inside).includes("failed to prepare sandbox"), text(inside));
 
+// 3c. clone モードでは、clone 元と同じパス（クローンの場所）の中を受け付け、読み取り専用の clone 元のマウントは受け付けない
+const lsJson = readFileSync(join(tmp, "ls.json"), "utf8");
+writeFileSync(join(tmp, "ls.json"), JSON.stringify([{ name: sandbox, mounts: [`${ws}:/run/sandbox/source:ro`] }]));
+const inClone: any = await client.callTool({ name: "start", arguments: { name: "startup-test", cwd: join(ws, "sub") } });
+check("start accepts cwd inside the clone", inClone.isError === true && text(inClone).includes("failed to prepare sandbox"), text(inClone));
+for (const cwd of [tmp, "/run/sandbox/source"]) {
+    const r: any = await client.callTool({ name: "start", arguments: { name: "startup-test", cwd } });
+    check(`start rejects cwd outside the clone (${cwd === tmp ? "outside" : "clone source"})`, r.isError === true && text(r).includes(`(mounted: ${ws})`), text(r));
+}
+writeFileSync(join(tmp, "ls.json"), lsJson);
+
 // 4. sbx が成功すると、start は channel.py をサンドボックスに送ってから、tmux の外なのでペインを開けずに止まる
 //    送られた中身が peer/channel.py と同じことを確かめる（バンドルでは埋め込んだ文字列が送られる）
 writeFileSync(join(tmp, "sbx-ok"), "");
