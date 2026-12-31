@@ -2,10 +2,12 @@
 // usage: node tests/startup.ts [SERVER_SCRIPT]
 // SERVER_SCRIPT を省くと src/main.ts を使う。バンドルした 1 ファイルを確かめるときに渡す
 import { fileURLToPath } from "node:url";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/client";
+import { Client, STDIO_DEFAULT_MAX_BUFFER_SIZE } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const serverPath = process.argv[2] ?? fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -95,6 +97,43 @@ const installed = existsSync(join(tmp, "installed.py")) ? readFileSync(join(tmp,
 check("channel.py sent to the sandbox", installed === expected, `${installed.length} bytes`);
 
 await client.close();
+
+// 5. スキルを配る。2026-07-28 のクライアントから、一覧と SKILL.md の中身が見える。--no-skills では機能を宣言しない
+const skillText = readFileSync(new URL("../skills/sbx-claude-channel/SKILL.md", import.meta.url), "utf8");
+for (const args of [[], ["--no-skills"]]) {
+    const modern = new Client({ name: "startup", version: "0.0.0" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
+    await modern.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath, ...args], env: env, stderr: "ignore" }));
+    const label = args.join(" ") || "default";
+    const declared = Boolean(modern.getServerCapabilities()?.extensions?.["io.modelcontextprotocol/skills"]);
+    check(`skills extension (${label})`, declared === (args.length === 0), `declared=${declared}`);
+    if (declared) {
+        const { skills } = await new SkillsClient(modern).list();
+        check("one skill listed", skills.length === 1 && skills[0].frontmatter.name === "sbx-claude-channel", skills.map((s) => s.uri).join(","));
+        const content: any = (await modern.readResource({ uri: skills[0].uri })).contents[0];
+        check("skill content", content.text === skillText, `${content.text?.length} chars`);
+    }
+    const r: any = await modern.callTool({ name: "status", arguments: {} });
+    check(`status over 2026-07-28 (${label})`, !r.isError);
+    await modern.close();
+}
+
+// 6. --version はバージョンだけを出す。知らない引数は usage を出して終わる
+const ver = spawnSync(process.execPath, [serverPath, "--version"], { timeout: 5000, encoding: "utf8" });
+check("--version", ver.status === 0 && ver.stdout === `${version}\n` && ver.stderr === "", JSON.stringify(ver.stdout));
+const unknown = spawnSync(process.execPath, [serverPath, "--nope"], { timeout: 5000, encoding: "utf8" });
+check("unknown option prints usage", unknown.status === 2 && unknown.stderr.includes("usage:") && unknown.stdout === "", unknown.stderr.split("\n")[0]);
+
+// 7. SDK が接続を閉じたら（ここでは、受信バッファの上限を超えるデータ）、stdin が開いたままでも終わる
+const oversized = spawn(process.execPath, [serverPath], { env: env, stdio: ["pipe", "ignore", "ignore"] });
+oversized.stdin.on("error", () => {});
+oversized.stdin.write("x".repeat(STDIO_DEFAULT_MAX_BUFFER_SIZE + 1));
+const exited = await Promise.race([
+    new Promise<boolean>((resolve) => oversized.once("exit", () => resolve(true))),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 10_000)),
+]);
+check("exits when the connection is closed", exited);
+oversized.kill("SIGKILL");
+
 rmSync(tmp, { recursive: true, force: true });
 console.log(failures ? `${failures} check(s) failed` : "all checks passed");
 process.exit(failures ? 1 : 0);

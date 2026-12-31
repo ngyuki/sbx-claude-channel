@@ -7,14 +7,15 @@
 //   SBX_CHANNEL_SPLIT_ARGS        ピアのペインを開く tmux split-window のオプション（既定: -d -v -b -l 40%）
 //
 // stdout は MCP の通信に使うため、ログはすべて stderr（とピアごとのログファイル）に出す
-import { readFileSync } from "node:fs";
-import { McpServer } from "@modelcontextprotocol/server";
-import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { McpServer, type ServerExtension } from "@modelcontextprotocol/server";
+import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { MAX_CONTENT_LENGTH, ID_PATTERN, readHistory, type InRecord } from "./mailbox.ts";
 import { Peer, type WaitEnd } from "./peer.ts";
 import { NAME_PATTERN, peerPaths, sanitize } from "./paths.ts";
 import { resolveSandbox } from "./sandbox-name.ts";
+import { loadSkills } from "./skill.ts";
+import { readVersion } from "./version.ts";
 
 // 解決できなかったときも MCP サーバーは起動し、ツールの呼び出しでエラーを返す
 let SANDBOX = "";
@@ -79,18 +80,14 @@ const WAIT_END_HINTS: Record<WaitEnd, string> = {
     interrupted: "The peer was interrupted and stopped its turn without sending done. Send new instructions with send.",
 };
 
-// バンドルした 1 ファイルでは、scripts/bundle.ts が esbuild の define で埋め込んだバージョンを使う
-// src/ から実行するときは、1 つ上にある package.json から読む
-declare const SBX_CHANNEL_VERSION: string | undefined;
-const version = typeof SBX_CHANNEL_VERSION === "string"
-    ? SBX_CHANNEL_VERSION
-    : (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+const version = readVersion();
 
 // 接続ごとに SDK が呼ぶ。様子見の接続の分は途中で捨てられることがあるので、セッションなどの状態はここに持たせない
-function createServer(): McpServer {
+function createServer(extensions: ServerExtension[]): McpServer {
     const server = new McpServer(
         { name: "sbx-claude-channel", version },
         {
+            extensions,
             instructions: [
                 `This server exchanges messages with an interactive Claude Code (the peer) inside the Docker Sandbox "${SANDBOX || "(unresolved)"}".`,
                 "Call start to open the peer in a tmux pane, send to message it, and wait to receive its messages.",
@@ -310,9 +307,19 @@ async function shutdown(reason: string): Promise<void> {
     process.exit(0);
 }
 
-process.stdin.on("end", () => void shutdown("stdin closed"));
-process.on("SIGTERM", () => void shutdown("SIGTERM"));
-process.on("SIGINT", () => void shutdown("SIGINT"));
+export async function runServer(options: { skills: boolean }): Promise<void> {
+    process.stdin.on("end", () => void shutdown("stdin closed"));
+    process.on("SIGTERM", () => void shutdown("SIGTERM"));
+    process.on("SIGINT", () => void shutdown("SIGINT"));
 
-serveStdio(createServer, { onerror: (e) => log(`mcp error: ${e.message}`) });
-log(`ready (sandbox=${SANDBOX || "-"} [${SANDBOX_ERROR ?? SANDBOX_SOURCE}], max_wait=${MAX_WAIT_SECONDS}s, auto_approve=${AUTO_APPROVE}, split=${SPLIT_ARGS.join(" ")})`);
+    const extensions = options.skills ? [await loadSkills()] : [];
+    const transport = new StdioServerTransport();
+    serveStdio(() => createServer(extensions), { transport, onerror: (e) => log(`mcp error: ${e.message}`) });
+    // 受信エラーなどで SDK が接続を閉じると、stdin は読まれなくなり end も来ない。SDK の後片付けに続けて終わる
+    const closeConnection = transport.onclose;
+    transport.onclose = () => {
+        closeConnection?.();
+        void shutdown("transport closed");
+    };
+    log(`ready (sandbox=${SANDBOX || "-"} [${SANDBOX_ERROR ?? SANDBOX_SOURCE}], max_wait=${MAX_WAIT_SECONDS}s, auto_approve=${AUTO_APPROVE}, split=${SPLIT_ARGS.join(" ")}, skills=${options.skills})`);
+}
