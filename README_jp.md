@@ -84,6 +84,23 @@ sbx env create
 - サンドボックス内の claude には、初回にログインしておきます
 - マウントしたディレクトリは、ピアが書き換えられます。ホストで実行されるもの（sbx-claude-channel 本体、`.mcp.json`、`.claude/`、git の hooks、npm scripts など）がマウント先にあるときは、`additionalWorkspaces` に `readOnly: true` で重ねてマウントするか、ホストで使う前に変更を確認します。sbx-claude-channel 本体は、必ずマウント先の外に置きます。mise で入れれば、mise のインストール先に置かれます
 
+### clone モード
+
+`workspace` を以下のように書くと（`sbx env create --clone` でも同じです）、ピアはホストのファイルではなく、サンドボックスの中の専用のクローンで作業します。
+
+```yaml
+workspace:
+  path: ${{ env.projectDir }}
+  clone: true
+```
+
+- クローンはホストと同じパスに置かれるので、`start` の `cwd` にはホストのパスを渡せます
+- クローンに入るのは、サンドボックスを作ったときにコミット済みの内容だけです。未コミットの変更や、ホストで後から作った worktree は入りません
+- ピアの変更は、ホストの作業ツリーには現れません。コミットさせてから、ホストで `git fetch sandbox-<サンドボックス名>` を実行して受け取ります。取り込む前に変更を確認します
+- ホストのリポジトリは、`/run/sandbox/source` に読み取り専用でマウントされます。未追跡のファイルや `.gitignore` に書いたファイル（`.env` など）も、ピアから読めます
+- クローンの中に重なるパスは `additionalWorkspaces` に指定できません
+- リポジトリのルート以外を `path` に指定したときの動作は確かめていません
+
 ## 登録
 
 ピアを使いたいリポジトリの `.mcp.json` に、MCP サーバーを登録します。

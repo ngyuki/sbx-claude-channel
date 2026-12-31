@@ -15,6 +15,8 @@ const SANDBOX_SCRIPT_DIR = "/tmp/sbx-claude-channel"; // root 所有。channel.p
 const SANDBOX_SCRIPT = `${SANDBOX_SCRIPT_DIR}/channel.py`;
 const SANDBOX_RUN_DIR = "/tmp/sbx-claude-channel-run"; // エージェントのユーザーが所有。ソケットと PID
 const SERVER_NAME = "sbx-claude-channel";
+// clone モードのサンドボックスで、clone 元のリポジトリが読み取り専用でマウントされる場所
+const CLONE_SOURCE_DIR = "/run/sandbox/source";
 // 開発用 channel の確認画面で、承認の選択肢が選ばれている状態
 const APPROVE_PROMPT = /❯\s*1\.\s*I am using this for local development/;
 // wait の間に、ピアのペインが閉じていないかを確かめる間隔
@@ -185,6 +187,7 @@ export class Peer {
 
     // cwd が、サンドボックスにマウントされたディレクトリの中にあるかを、sbx ls のマウントの一覧で確かめる
     // マウントの外でも、サンドボックスの中にディレクトリがあれば起動できてしまい、ピアは中身の無いディレクトリで動くため
+    // clone モードのクローンは mounts に載らない。clone 元と同じパスに置かれるので、clone 元のマウントをそのパスに読み替える
     // sbx ls が使えないときや、サンドボックスが一覧に無いときは確かめない（このあとの prepare がエラーを出す）
     private static async checkCwd(opts: PeerOptions): Promise<void> {
         if (!opts.cwd) return;
@@ -194,7 +197,10 @@ export class Peer {
             const entry = list.find((s) => s.name === opts.sandbox);
             if (!entry || !Array.isArray(entry.mounts)) return;
             // 各要素は "ホストのパス:サンドボックスのパス[:ro]"
-            mounts = entry.mounts.filter((m): m is string => typeof m === "string").map((m) => m.split(":"));
+            mounts = entry.mounts
+                .filter((m): m is string => typeof m === "string")
+                .map((m) => m.split(":"))
+                .map(([src, dst]) => (dst === CLONE_SOURCE_DIR ? [src, src] : [src, dst]));
         } catch {
             return;
         }
