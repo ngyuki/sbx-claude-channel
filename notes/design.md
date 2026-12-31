@@ -40,14 +40,16 @@ Host
 
 ## ソースとの対応
 
-- `src/main.ts`：入口。MCP サーバーを動かす
+- `src/main.ts`：入口。引数を読み、MCP サーバーを動かすか、バージョンを表示する
 - `src/server.ts`：MCP サーバー。ツールの定義、環境変数の読み込み、終了時の後片付け
 - `src/peer.ts`：1 つのピアの管理。ペインの起動と自動承認、トンネル、残ったプロセスの掃除
 - `src/mailbox.ts`：ホスト側のメールボックスと、トンネルで流す JSON Lines のプロトコル。保存、再送、`ack`、既読の位置
+- `src/skill.ts`：スキル（`SKILL.md`）を MCP で配る拡張を作る
+- `src/version.ts`：バージョンを返す（バンドルでは埋め込んだ値、src からは `package.json`）
 - `src/sandbox-name.ts`、`src/paths.ts`：sbx-claude-relay のものを元にする
 - `peer/channel.py`：サンドボックス内の channel サーバー。依存なしの Python（サンドボックスに node が無いため）
 - `skills/sbx-claude-channel/SKILL.md`：メインエージェント向けのスキル
-- `scripts/bundle.ts`：esbuild で 1 ファイルにまとめる。バージョンと `channel.py` を埋め込む
+- `scripts/bundle.ts`：esbuild で 1 ファイルにまとめる。バージョン、`channel.py`、スキルを埋め込む
 - `scripts/third-party-licenses.ts`：バンドルに入った依存パッケージのライセンス文を `dist/THIRD_PARTY_LICENSES` にまとめる
 - `tests/startup.ts`：サンドボックスと API を使わずに、MCP サーバーの起動、ツールの一覧、`status` を確かめる。偽の `sbx` で、`start` が `channel.py` をサンドボックスに送ることも確かめる（バンドルでは埋め込んだ中身）
 - `tests/mailbox.ts`：ホストのローカルの socat で `src/mailbox.ts` と `peer/channel.py` をつなぎ、送受信、再送、重複の除去、`wait`、`history` を確かめる
@@ -220,15 +222,28 @@ sbx-claude-relay と同じ（`SBX_CHANNEL_SANDBOX`、`sbxenv.yaml` の `name`、
 
 - 入口は `src/main.ts` の 1 つ。開発中は `src/*.ts` を Node の型ストリップで直接実行する
 - 配布物は、sbx-claude-relay と同じく、`npm run bundle` で依存も含めて esbuild で 1 ファイル（`dist/sbx-claude-channel`）にまとめたものだけにする。npm には公開しない
-- バンドルの横にはほかのファイルが無いので、次の 2 つを esbuild の `define` で埋め込む（`scripts/bundle.ts`）
+- バンドルの横にはほかのファイルが無いので、次の 3 つを esbuild の `define` で埋め込む（`scripts/bundle.ts`）
     - `SBX_CHANNEL_VERSION`：`package.json` の version
     - `SBX_CHANNEL_PEER_SCRIPT`：`peer/channel.py` の中身（文字列）
-- src から動かすときは、どちらも定義されていないので、`package.json` と `peer/channel.py` をファイルとして読む
+    - `SBX_CHANNEL_SKILL`：`skills/sbx-claude-channel/SKILL.md` の中身（文字列）
+- src から動かすときは、どれも定義されていないので、`package.json`、`peer/channel.py`、`SKILL.md` をファイルとして読む
 - 正本は `peer/channel.py`。`tests/mailbox.ts` はこのファイルを直接動かし、バンドルはビルドのときに同じ中身を取り込む
-- Python のコード全体を CLI の `--define` に渡すには、シェルでのエスケープが難しい。そのため sbx-claude-relay のように `package.json` に esbuild のコマンドを書くのではなく、esbuild の JS API を使うスクリプトにする
+- Python のコード全体を CLI の `--define` に渡すには、シェルでのエスケープが難しい。そのため `package.json` に esbuild のコマンドを書くのではなく、esbuild の JS API を使うスクリプトにする
 - 埋め込みには、esbuild の text ローダーで `.py` を import する方法もある。ただし、型ストリップで動かすときに Node が `.py` を import できないので採らない
 - バンドルには依存のコードが入るため、`npm run bundle` は esbuild の metafile からバンドルに入ったパッケージを割り出し、そのライセンス文を `dist/THIRD_PARTY_LICENSES` にまとめる
 - リリースのアーカイブ（`sbx-claude-channel-<タグ>.tar.gz`）の直下には、拡張子なしの `sbx-claude-channel`、`LICENSE`、`THIRD_PARTY_LICENSES` を置く。mise の github バックエンドで入れられる形にするため
+
+## スキルの配布
+
+- メインエージェント向けのスキル（`skills/` の `SKILL.md`）は、MCP サーバーが Skills extension（`io.modelcontextprotocol/skills`）で配る（`src/skill.ts`）。サーバーとスキルのバージョンが必ずそろい、別にインストールする必要もないため
+    - 公式ドキュメントは、全員に同じスキルはプラグインなどで配ることを勧めている。しかし、プラグインでは MCP サーバーの本体（mise などで入れるコマンド）と一緒に配りにくいので、採らない
+    - 正本は `skills/` に置いたままにする。MCP のスキルを使えない環境では、`npx skills` などでここから入れられる
+    - `--no-skills` を付けると、拡張を宣言しない。`npx skills` などで入れたスキルと重なるときに使う
+- Claude Code がスキルを読むのは、プロトコル 2026-07-28 で応答するサーバーだけ。そのため、MCP SDK は v2（`@modelcontextprotocol/server`）を使い、`serveStdio` で応答する。`server.connect()` では 2026-07-28 に応答しない
+    - `serveStdio` は、古いプロトコルのクライアントにも応答する
+    - サーバーの生成（`createServer`）は接続のたびに呼ばれ、様子見の接続の分は途中で捨てられることがある。ピアなどの状態と終了処理は、その外に置く
+    - 受信エラーなどで SDK が接続を閉じると、stdin は読まれなくなり `end` も来ない（16 章）。transport の `onclose` でも終了処理を呼ぶ
+    - SDK の `extensions` は experimental なので、SDK のバージョンは固定する
 
 ## 不変条件
 

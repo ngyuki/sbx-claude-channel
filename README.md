@@ -133,11 +133,25 @@ Settings are changed with environment variables.
 | `SBX_CHANNEL_AUTO_APPROVE`     | `1`               | Only when `0`, the development channel prompt is not approved automatically                                               |
 | `SBX_CHANNEL_SPLIT_ARGS`       | `-d -v -b -l 40%` | Options of `tmux split-window` that opens the peer pane. If unset or empty, the default (peer above, main below) is used  |
 
+The command also takes these arguments.
+
+| Argument      | Description                                          |
+|---------------|------------------------------------------------------|
+| `--no-skills` | Do not serve the [skill](#skill) from the MCP server |
+| `--version`   | Print the version and exit                           |
+
 ## Skill
 
 A skill (`skills/sbx-claude-channel/SKILL.md`) tells the main agent how to use the MCP tools. It covers how to wait in a background subagent, how to handle the peer's messages, and what to do on errors.
 
-The skill can be installed with `npx skills` or `gh skill`.
+The MCP server serves this skill itself, so there is nothing to install. In Claude Code it appears as `/sbx-claude-channel:sbx-claude-channel` (the part before the colon is the server name in the registration).
+
+- It needs Claude Code v2.1.331 or later
+- It is not available in `claude -p`, the Agent SDK, or when `ANTHROPIC_BASE_URL` points elsewhere. On Team and Enterprise plans it is off by default
+- Depending on the permission mode, Claude Code asks for confirmation when Claude loads the skill
+- To turn it off, add `--no-skills` to the arguments (`"args": ["--no-skills"]`)
+
+Where the skill cannot be served over MCP, install it with `npx skills` or `gh skill`. If you install it this way in Claude Code as well, the same skill shows up twice, so add `--no-skills`.
 
 ```sh
 npx skills add ngyuki/sbx-claude-channel -g
@@ -193,16 +207,6 @@ npm test                     # tests without a sandbox or the API (needs python3
 During development, `src/*.ts` runs directly with Node's type stripping (`.mcp.json` also points to the entry point `src/main.ts`).
 
 `npm run bundle` builds a single file (`dist/sbx-claude-channel`) that includes the dependencies. `peer/channel.py`, which is placed in the sandbox, is also embedded in this file. With Node installed, this file runs on its own.
-
-To try the repository's skill while editing it, install it as a global skill from the repository root:
-
-```sh
-npm run skill:copy   # copy skills/sbx-claude-channel to ~/.claude/skills/sbx-claude-channel
-npm run skill:link   # or make a symbolic link to it
-```
-
-- `skill:copy` removes a symbolic link there first, then copies the files over. Files deleted in the repository are not deleted from the copy
-- `skill:link` stops without changing anything if something other than a symbolic link is already there
 
 Design and verification notes are in `notes/`.
 

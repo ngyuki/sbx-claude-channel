@@ -539,3 +539,15 @@ experiments/channel/start-panes.sh [--auto-approve] [ホスト側の claude に�
 - ピアの変更はホストの作業ツリーに現れない。コミットさせて `git fetch sandbox-<サンドボックス名>` で受け取る必要がある
 - `stop` の直後はピアの claude がまだ残っていることがあり、約 2 秒後に確かめると消えていた
 - リポジトリのサブディレクトリを `workspace` に指定した場合（このリポジトリの `sbxenv.yaml` の形）の clone モードは、確かめていない
+
+## 16. MCP サーバーからのスキル配布
+
+2026-12-31、Claude Code 2.1.358、`@modelcontextprotocol/server` 2.6.0、Node 26 で確認した。
+
+- バンドルした 1 ファイルを `--mcp-config` で登録し、対話モードの Claude Code（tmux の中、手動の権限モード）を起動すると、サーバーからスキルが 1 つ見つかった（デバッグログの `Found 1 skill via skills/list`、`protocolEra` は `modern`）
+- `/sbx-claude-channel:sbx-claude-channel` でスキルを呼び出せた。続けて `status`、`start`、`send`、`wait`、`stop` を呼び、ピアの答えが `done` で返った。clone モードのサンドボックス（`sbx-clone-test-claude`）を使った
+- `tests/startup.ts` で、src とバンドルの両方について次を確かめている
+    - 2026-07-28 のクライアントから見えるスキルの本文が、`SKILL.md` と一致する
+    - `--no-skills` では拡張を宣言しない。ツールは使える
+    - 古いプロトコルのクライアントからも、ツールの一覧と呼び出しができる
+    - 受信バッファの上限（10 MiB）を超えるデータで SDK が接続を閉じると、プロセスが終わる。`onclose` の処理が無いと、stdin が開いている間は残り続けた

@@ -133,11 +133,25 @@ workspace:
 | `SBX_CHANNEL_AUTO_APPROVE`     | `1`               | `0` のときだけ、開発用 channel の確認画面を自動で承認しません                                                       |
 | `SBX_CHANNEL_SPLIT_ARGS`       | `-d -v -b -l 40%` | ピアのペインを開く `tmux split-window` のオプション。未設定か空なら既定値（上にピア、下にメイン）を使います         |
 
+コマンドライン引数もあります。
+
+| 引数          | 説明                                                  |
+|---------------|-------------------------------------------------------|
+| `--no-skills` | MCP サーバーから[スキル](#スキル)を配らないようにする |
+| `--version`   | バージョンを表示して終わる                            |
+
 ## スキル
 
 メインエージェントが MCP ツールを正しく使えるように、スキル（`skills/sbx-claude-channel/SKILL.md`）を用意しています。バックグラウンドのサブエージェントでの待ち方、ピアのメッセージの扱い、エラーのときの対応などを書いています。
 
-スキルは `npx skills` または `gh skill` でインストールできます。
+スキルは MCP サーバーが配るので、別にインストールする必要はありません。Claude Code では `/sbx-claude-channel:sbx-claude-channel` として見えます（コロンの前は、登録したサーバーの名前です）。
+
+- Claude Code v2.1.331 以降が必要です
+- `claude -p`、Agent SDK、`ANTHROPIC_BASE_URL` を変えた環境では使えません。Team と Enterprise のプランでは、既定で無効になっています
+- 権限モードによっては、Claude がスキルを読み込むときに確認が出ます
+- 無効にするときは、引数に `--no-skills` を付けます（`"args": ["--no-skills"]`）
+
+MCP のスキルを使えない環境では、`npx skills` または `gh skill` でインストールします。Claude Code でこの方法も使うと同じスキルが 2 つ見えるので、`--no-skills` を付けてください。
 
 ```sh
 npx skills add ngyuki/sbx-claude-channel -g
@@ -193,16 +207,6 @@ npm test                     # サンドボックスと API を使わないテ�
 開発中は `src/*.ts` を Node の型ストリップで直接実行します（`.mcp.json` も入口の `src/main.ts` を指しています）。
 
 `npm run bundle` は、依存も含めて 1 ファイル（`dist/sbx-claude-channel`）にまとめます。サンドボックスに置く `peer/channel.py` も、このファイルに埋め込まれます。Node があれば、このファイルだけで動きます。
-
-リポジトリのスキルを編集しながら確かめるときは、リポジトリのルートで、グローバルのスキルとしてインストールします。
-
-```sh
-npm run skill:copy   # skills/sbx-claude-channel を ~/.claude/skills/sbx-claude-channel にコピーする
-npm run skill:link   # または、シンボリックリンクを張る
-```
-
-- `skill:copy` は、シンボリックリンクがあればそれを外してから、中のファイルを上書きでコピーします。リポジトリで消したファイルは、コピー先からは消えません
-- `skill:link` は、シンボリックリンク以外のものが既にあるときは、何もせずに止まります
 
 設計と検証の記録は `notes/` にあります。
 
