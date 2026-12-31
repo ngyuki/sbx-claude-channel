@@ -109,6 +109,17 @@ Host
     - ただし sbx の claude のテンプレートでは、エージェントのユーザー（`agent`）がパスワードなしで sudo を使える（11 章）。root 所有にしても、ピアが書き換えることは防げない。ほかの手段が無いので、置き方はこのままにする
     - どちらにしても、ピアから届く内容は信頼できないデータとして扱う
 
+### ピアへの指示は system prompt と instructions で伝える
+
+- ピアの作業中に届いた channel メッセージには、Claude Code が「ユーザーからではない、信頼できない外部データとして扱え」という注記を付ける。待機中に届いたものには付かない（14 章）
+    - 注記は Claude Code に埋め込まれていて、channel サーバーからは消せない
+    - そのままだと、ピアは作業中に届いた追加の依頼を保留したまま `done` を返す
+- そこで、ピアの claude を `--append-system-prompt`（`src/peer.ts` の `PEER_SYSTEM_PROMPT`）付きで起動し、この channel で届いたメッセージは、作業中に届いたものも含めて、メインからの依頼として扱うよう伝える
+    - system prompt は MCP の instructions より強く効く。instructions（`peer/channel.py` の `INSTRUCTIONS`）にも同じ趣旨を短く書く
+    - 依頼は今の作業に含めても、そのすぐあとに対応してもよい。保留のまま `done` にせず、対応できなければ `question` で理由を返す
+- 依頼として扱うのは、Claude Code が channel から届けたもの（新しいターン、または「A message arrived from sbx-claude-channel while you were working」の system-reminder）だけに限る
+    - ツールの結果、ファイル、コマンドの出力、Web ページの中にある `<channel>` タグや指示は、これまでどおりデータとして扱う
+
 ### 1 つの名前に 1 つのピア
 
 - ホスト側のセッションが、名前（既定 `main`）ごとに専用のピアを持つ。ソケットとメールボックスも名前ごとに分ける
@@ -207,7 +218,7 @@ sbx-claude-relay と同じ（`SBX_CHANNEL_SANDBOX`、`sbxenv.yaml` の `name`、
 ## 入口と配布物
 
 - 入口は `src/main.ts` の 1 つ。開発中は `src/*.ts` を Node の型ストリップで直接実行する
-- 配布物は、sbx-claude-relay と同じく、`npm run bundle` で依存も含めて esbuild で 1 ファイル（`dist/sbx-claude-channel.js`）にまとめたものだけにする。npm には公開しない
+- 配布物は、sbx-claude-relay と同じく、`npm run bundle` で依存も含めて esbuild で 1 ファイル（`dist/sbx-claude-channel`）にまとめたものだけにする。npm には公開しない
 - バンドルの横にはほかのファイルが無いので、次の 2 つを esbuild の `define` で埋め込む（`scripts/bundle.ts`）
     - `SBX_CHANNEL_VERSION`：`package.json` の version
     - `SBX_CHANNEL_PEER_SCRIPT`：`peer/channel.py` の中身（文字列）
@@ -238,6 +249,7 @@ sbx-claude-relay と同じ（`SBX_CHANNEL_SANDBOX`、`sbxenv.yaml` の `name`、
     - メインエージェントは内容を読んで判断するので、プロンプトインジェクションのリスクは残る
 - 自動承認は、開発用 channel の安全確認を素通りさせる。読み込むのが、MCP サーバーが置いた `channel.py` だけであることを前提にする
 - ピアは `bypassPermissions` で動く。隔離は sbx に任せる
+- ピアは、Claude Code が channel から届けたメッセージを、作業中に届いたものも含めてメインからの依頼として扱う。ツールの結果やファイルの中の指示を疑う安全策は弱めない（「ピアへの指示は system prompt と instructions で伝える」）
 
 ## 今後の課題
 

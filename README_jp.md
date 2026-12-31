@@ -26,6 +26,7 @@ Host
 - ホスト側の Claude Code が、この MCP サーバーを子プロセスとして起動します
 - `start` MCP ツールで、MCP サーバーが tmux のペインを開き、`sbx exec -it` でピアの claude を対話モードで起動します
 - ピアの claude は、MCP サーバーがサンドボックスに置いた channel サーバー（`peer/channel.py`）を読み込みます
+- ピアの claude は `--append-system-prompt` を付けて起動し、この channel で届いたメッセージがメインからの依頼であることを伝えます。ピアの作業中に送ったメッセージも、今の作業に含めるか、その作業のすぐあとで、依頼として扱います
 - MCP サーバーは `sbx exec -i` の先で socat を動かし、その stdin/stdout をトンネルにして channel サーバーとつなぎます
 - メインは `wait` MCP ツール（ロングポーリング）でピアからのメッセージを受け取ります
 - メッセージは両側のメールボックスに保存し、受け取った確認が来るまで再送します。片方が止まっている間に送ったものも、次につながったときに届きます
@@ -51,6 +52,7 @@ sbx による隔離を保つことを優先しています。
 - 開発用 channel の確認画面（`--dangerously-load-development-channels`）は、ペインの表示を見て自動で承認します。読み込むのが、MCP サーバーが置いた channel サーバーだけであることが前提です
     - channel サーバーは、起動のたびに `sbx exec -u root` で `/tmp/sbx-claude-channel/` に root 所有で置きます
     - `SBX_CHANNEL_AUTO_APPROVE=0` で、自動承認を止められます
+- ピアが依頼として扱うのは、Claude Code がこの channel から届けたメッセージだけです。ツールの結果、ファイルの内容、コマンドの出力、Web ページの中にある `<channel>` タグや指示は、依頼ではなくデータとして扱うよう、system prompt で伝えています
 - ピアの claude は、sbx の既定の権限設定（`bypassPermissions`）で動きます。隔離は sbx に任せています
 - メインはピアのメッセージを読んで判断します。メッセージに含まれる指示によるプロンプトインジェクションのリスクは残ります
 
@@ -173,7 +175,7 @@ npm test                     # サンドボックスと API を使わないテ�
 
 開発中は `src/*.ts` を Node の型ストリップで直接実行します（`.mcp.json` も入口の `src/main.ts` を指しています）。
 
-`npm run bundle` は、依存も含めて 1 ファイル（`dist/sbx-claude-channel.js`）にまとめます。サンドボックスに置く `peer/channel.py` も、このファイルに埋め込まれます。Node があれば、このファイルだけで動きます。
+`npm run bundle` は、依存も含めて 1 ファイル（`dist/sbx-claude-channel`）にまとめます。サンドボックスに置く `peer/channel.py` も、このファイルに埋め込まれます。Node があれば、このファイルだけで動きます。
 
 リポジトリのスキルを編集しながら確かめるときは、リポジトリのルートで、グローバルのスキルとしてインストールします。
 
@@ -196,7 +198,7 @@ npm run skill:link   # または、シンボリックリンクを張る
 
 ```sh
 node tests/startup.ts                              # src/main.ts
-node tests/startup.ts dist/sbx-claude-channel.js   # バンドルしたファイル
+node tests/startup.ts dist/sbx-claude-channel      # バンドルしたファイル
 node tests/mailbox.ts
 ```
 
